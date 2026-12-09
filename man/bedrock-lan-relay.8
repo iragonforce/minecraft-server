@@ -1,0 +1,22 @@
+.TH BEDROCK-LAN-RELAY 8 "December 2026" "Serega Craft" "System Administration"
+.SH NAME
+bedrock-lan-relay \- forward Minecraft Bedrock LAN discovery and signaling
+.SH SYNOPSIS
+.B bedrock-lan-relay
+.BI \-\-backend " ADDRESS"
+.BI \-\-allow-subnet " CIDR"
+.RB [ \-\-port " PORT" ]
+.RB [ \-\-backend-port " PORT" ]
+.SH DESCRIPTION
+The relay listens for IPv4 LAN traffic, accepts the configured subnet and forwards
+datagrams to the native Bedrock LAN responder. Each client endpoint gets a
+separate backend UDP socket. Inactive sockets expire after 90 seconds, and at most
+64 peers are held. Both ports default to UDP 7551.
+.PP
+The relay carries discovery and signaling. The client and dedicated server
+exchange gameplay traffic directly. Bedrock handles authentication and its
+allowlist through the existing server configuration.
+.SH DEPENDENCIES
+Python 3.10 or later with the standard library, an IPv4 route to the Bedrock
+server, and a dedicated server with LAN visibility enabled. The LAN clients
+also need access to the Bedrock gameplay UDP ports.

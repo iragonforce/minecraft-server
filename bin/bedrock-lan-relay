@@ -1,0 +1,83 @@
+#!/usr/bin/python3
+"""Relay IPv4 LAN discovery and signaling to the native Bedrock responder."""
+
+import argparse
+from dataclasses import dataclass
+from ipaddress import IPv4Address, IPv4Network
+from selectors import DefaultSelector, EVENT_READ
+import socket
+from time import monotonic
+
+
+PEER_LIMIT = 64
+PEER_IDLE_SECONDS = 90
+
+
+@dataclass
+class Peer:
+    socket: socket.socket
+    expires: float
+
+
+def relay(front, backend, allowed):
+    peers = {}
+    with DefaultSelector() as selector:
+        selector.register(front, EVENT_READ)
+        try:
+            while True:
+                for entry, _ in selector.select(timeout=1):
+                    current = entry.fileobj
+                    client = entry.data
+                    try:
+                        message, sender = current.recvfrom(65535)
+                        if current is front:
+                            if IPv4Address(sender[0]) not in allowed:
+                                continue
+                            peer = peers.get(sender)
+                            if peer is None:
+                                if len(peers) >= PEER_LIMIT:
+                                    continue
+                                upstream = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                                try:
+                                    upstream.setblocking(False)
+                                    upstream.connect(backend)
+                                    selector.register(upstream, EVENT_READ, sender)
+                                except OSError:
+                                    upstream.close()
+                                    continue
+                                peer = peers[sender] = Peer(upstream, 0)
+                            peer.expires = monotonic() + PEER_IDLE_SECONDS
+                            peer.socket.send(message)
+                        else:
+                            front.sendto(message, client)
+                    except OSError:
+                        # A missing backend or an unreachable peer must not stop LAN discovery.
+                        continue
+
+                now = monotonic()
+                for client, peer in list(peers.items()):
+                    if peer.expires <= now:
+                        selector.unregister(peer.socket)
+                        peer.socket.close()
+                        del peers[client]
+        finally:
+            for peer in peers.values():
+                peer.socket.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--backend', required=True, type=IPv4Address, help='Bedrock server IPv4 address')
+    parser.add_argument('--backend-port', type=int, default=7551, help='native Bedrock LAN UDP port (default: 7551)')
+    parser.add_argument('--allow-subnet', required=True, type=IPv4Network, help='IPv4 CIDR allowed to use the relay')
+    parser.add_argument('--port', type=int, default=7551, help='local LAN UDP port (default: 7551)')
+    args = parser.parse_args()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as front:
+        front.bind(('0.0.0.0', args.port))
+        front.setblocking(False)
+        print(f'Listening on UDP {front.getsockname()[1]}', flush=True)
+        relay(front, (str(args.backend), args.backend_port), args.allow_subnet)
+
+
+if __name__ == '__main__':
+    main()
