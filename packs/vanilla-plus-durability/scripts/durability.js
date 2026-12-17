@@ -1,5 +1,6 @@
 // Read-only equipment monitoring. Never change an ItemStack or the inventory.
 const LOW = 10, CRITICAL = 3, COOLDOWN = 200;
+const TOOLTIP_QUIET = 80, ARMOR_PREVIEW = 40, EQUIPMENT_POLL = 20;
 const SLOTS = ["Mainhand", "Offhand", "Head", "Chest", "Legs", "Feet"];
 
 export function readDurability(item) {
@@ -25,23 +26,37 @@ function numbers(value) {
 function detail(value) {
   return displayName(value.type)+" · "+numbers(value)+" ("+value.percent+"%)";
 }
-// A normal reading is sent exactly once on selection. The client owns
-// the natural fade; repeatedly writing the same text prevents expiration.
+// A null equipment sample tracks selection between equipment polls. An
+// empty bar clears recent pack text once, before the client tooltip fades.
 export function planDisplay(previous, equipment, selectedSlot, tick) {
+  let state = previous, bar = null;
+  function quiet() {
+    if (tick-(state?.lastWrite??-Infinity) <= TOOLTIP_QUIET) bar = "";
+    state = {slot:selectedSlot,quietUntil:tick+TOOLTIP_QUIET,pending:true,previewUntil:0};
+  }
+  if (!state || state.slot !== selectedSlot) quiet();
+  if (equipment === null) return {state,bar};
+
   const held = equipment.Mainhand;
-  const signature = held ? selectedSlot+":"+held.type+":"+held.max : null;
-  const selected = signature !== null && signature !== previous?.signature;
+  const signature = held ? held.type+":"+held.max : null;
+  if (state.signature !== undefined && signature !== state.signature) quiet();
+  const remaining = held?.remaining;
+  const pending = !!held && (state.pending || remaining !== state.remaining);
+  state = {...state,signature,remaining,pending};
+  if (tick < state.quietUntil) return {state,bar};
+
   const critical = SLOTS.filter(slot=>equipment[slot] && severity(equipment[slot])===2);
   const weakest = critical.reduce((a,b)=>a===null || equipment[b].ratio<equipment[a].ratio?b:a,null);
-  const previewUntil = selected && severity(held)!==2 ? tick+40 : previous?.previewUntil??0;
-  let bar = null;
-  if (selected && severity(held)!==2) {
+  if (pending && severity(held)!==2) {
+    // The client fades the text naturally until another observed change.
     bar = (severity(held)===1?"Low durability · ":"")+detail(held);
-  } else if (weakest!==null && (severity(equipment[weakest])===2) &&
-             (weakest==="Mainhand" || !held || tick>=previewUntil)) {
+    state.previewUntil = tick+ARMOR_PREVIEW;
+  } else if (weakest!==null && (weakest==="Mainhand" || !held || tick>=state.previewUntil)) {
     bar = "CRITICAL · "+detail(equipment[weakest])+(critical.length>1?" (+"+(critical.length-1)+" more)":"");
   }
-  return {state:{signature,previewUntil:signature===null?0:previewUntil},bar};
+  state.pending = false;
+  if (bar !== null) state.lastWrite = tick;
+  return {state,bar};
 }
 
 // Only critical equipment produces unsolicited private chat warnings.
@@ -78,20 +93,28 @@ export function readEquipment(player, equipmentSlot) {
 
 export function installDurability(world, system, equipmentSlot, report=()=>{}) {
   const states = new Map();
-  let lastError = -Infinity;
+  let lastError = -Infinity, nextSample = 0;
   return system.runInterval(()=>{
     const tick = system.currentTick, present = new Set();
+    const sample = tick>=nextSample;
+    if (sample) nextSample = tick+EQUIPMENT_POLL;
     for (const player of world.getAllPlayers()) {
       const id = player.id;
       present.add(id);
       try {
-        const equipment = readEquipment(player,equipmentSlot);
         const previous = states.get(id);
-        const warning = planWarnings(previous?.warning,equipment,tick);
-        const display = planDisplay(previous?.display,equipment,player.selectedSlotIndex,tick);
-        if(warning.message) player.sendMessage(warning.message);
-        if(display.bar) player.onScreenDisplay.setActionBar(display.bar);
-        states.set(id,{warning:warning.state,display:display.state});
+        const slot = player.selectedSlotIndex;
+        if (!sample && previous?.display && previous.display.slot === slot) continue;
+        const equipment = sample ? readEquipment(player,equipmentSlot) : null;
+        const display = planDisplay(previous?.display,equipment,slot,tick);
+        let warning = previous?.warning;
+        if (sample) {
+          const next = planWarnings(warning,equipment,tick);
+          if (next.message) player.sendMessage(next.message);
+          warning = next.state;
+        }
+        if (display.bar !== null) player.onScreenDisplay.setActionBar(display.bar);
+        states.set(id,{warning,display:display.state});
       } catch (_) {
         if(tick-lastError>=600) {
           report("durability monitor failed");
@@ -100,5 +123,5 @@ export function installDurability(world, system, equipmentSlot, report=()=>{}) {
       }
     }
     for(const id of states.keys()) if(!present.has(id)) states.delete(id);
-  },20);
+  },1);
 }

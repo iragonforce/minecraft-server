@@ -24,19 +24,56 @@ test("warning bands use exact ratio, not rounded display",()=>{
   assert.equal(severity(value(3)),2);
   assert.equal(severity(readDurability(item(899,1000))),0);
 });
-test("normal tool preview fires once, not during wear or crouching",()=>{
+test("show the latest held reading once after the tooltip quiet window",()=>{
   let d=planDisplay(undefined,{Mainhand:value(80)},0,20);
-  assert.equal(d.bar,"Diamond Pickaxe · 80/100 (80%)");
-  d=planDisplay(d.state,{Mainhand:value(79)},0,40);
   assert.equal(d.bar,null);
-  d=planDisplay(d.state,{Mainhand:value(10)},0,60);
+  d=planDisplay(d.state,{Mainhand:value(79)},0,99);
   assert.equal(d.bar,null);
-  d=planDisplay(d.state,{Mainhand:value(10)},1,80);
-  assert.match(d.bar,/Low durability.*10\/100/);
-  d=planDisplay(d.state,{},1,100);
+  d=planDisplay(d.state,{Mainhand:value(78)},0,100);
+  assert.equal(d.bar,"Diamond Pickaxe · 78/100 (78%)");
+  d=planDisplay(d.state,{Mainhand:value(78)},0,120);
   assert.equal(d.bar,null);
-  d=planDisplay(d.state,{Mainhand:value(9)},1,120);
-  assert.match(d.bar,/Low durability.*9\/100/);
+});
+test("exact held value refreshes on wear and repair without a slot switch",()=>{
+  const withDamage=damage=>({Mainhand:readDurability(item(damage,1000))});
+  let d=planDisplay(undefined,withDamage(198),0,0);
+  d=planDisplay(d.state,withDamage(198),0,80);
+  assert.match(d.bar,/802\/1000 \(80%\)/);
+  d=planDisplay(d.state,withDamage(199),0,100);
+  assert.match(d.bar,/801\/1000 \(80%\)/);
+  d=planDisplay(d.state,withDamage(199),0,120);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,withDamage(900),0,140);
+  assert.match(d.bar,/Low durability.*100\/1000/);
+  d=planDisplay(d.state,withDamage(100),0,160);
+  assert.match(d.bar,/900\/1000 \(90%\)/);
+});
+test("rapid slot switches clear recent text once and restart the quiet window",()=>{
+  const pick={Mainhand:value(80)}, axe={Mainhand:value(55,"minecraft:diamond_axe")};
+  let d=planDisplay(undefined,pick,0,0);
+  d=planDisplay(d.state,pick,0,80);
+  assert.match(d.bar,/Pickaxe/);
+  d=planDisplay(d.state,null,1,81);
+  assert.equal(d.bar,"");
+  d=planDisplay(d.state,null,0,82);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,null,1,83);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,axe,1,162);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,axe,1,163);
+  assert.match(d.bar,/Axe.*55\/100/);
+});
+test("same-slot replacement waits and does not keep the previous item preview",()=>{
+  const pick={Mainhand:value(80)}, axe={Mainhand:value(55,"minecraft:diamond_axe")};
+  let d=planDisplay(undefined,pick,0,0);
+  d=planDisplay(d.state,pick,0,80);
+  d=planDisplay(d.state,axe,0,100);
+  assert.equal(d.bar,"");
+  d=planDisplay(d.state,axe,0,179);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,axe,0,180);
+  assert.match(d.bar,/Axe.*55\/100/);
 });
 test("healthy armor never produces a continuous action bar",()=>{
   const equipment={Head:value(80,"minecraft:diamond_helmet"),Feet:value(20,"minecraft:diamond_boots")};
@@ -46,26 +83,36 @@ test("healthy armor never produces a continuous action bar",()=>{
   assert.equal(d.bar,null);
 });
 test("critical tool stays visible until repaired, put away or broken",()=>{
-  let d=planDisplay(undefined,{Mainhand:value(80)},0,20);
-  d=planDisplay(d.state,{Mainhand:value(3)},0,40);
-  assert.match(d.bar,/CRITICAL.*3\/100/);
-  d=planDisplay(d.state,{Mainhand:value(2)},0,60);
-  assert.match(d.bar,/CRITICAL.*2\/100/);
-  d=planDisplay(d.state,{Mainhand:value(30)},0,80);
+  let d=planDisplay(undefined,{Mainhand:value(80)},0,0);
+  d=planDisplay(d.state,{Mainhand:value(3)},0,60);
   assert.equal(d.bar,null);
-  d=planDisplay(d.state,{},0,100);
+  d=planDisplay(d.state,{Mainhand:value(3)},0,80);
+  assert.match(d.bar,/CRITICAL.*3\/100/);
+  d=planDisplay(d.state,{Mainhand:value(2)},0,100);
+  assert.match(d.bar,/CRITICAL.*2\/100/);
+  d=planDisplay(d.state,{Mainhand:value(30)},0,120);
+  assert.match(d.bar,/30\/100/);
+  assert.doesNotMatch(d.bar,/CRITICAL/);
+  d=planDisplay(d.state,{},0,140);
+  assert.equal(d.bar,"");
+  d=planDisplay(d.state,{},0,220);
   assert.equal(d.bar,null);
 });
 test("normal selection previews briefly before critical armor resumes",()=>{
   const armor={Head:value(2,"minecraft:diamond_helmet")};
-  let d=planDisplay(undefined,armor,0,20);
+  let d=planDisplay(undefined,armor,0,0);
+  d=planDisplay(d.state,armor,0,80);
   assert.match(d.bar,/CRITICAL.*Helmet/);
   const both={...armor,Mainhand:value(80)};
-  d=planDisplay(d.state,both,1,40);
-  assert.match(d.bar,/Pickaxe/);
-  d=planDisplay(d.state,both,1,60);
+  d=planDisplay(d.state,both,1,100);
+  assert.equal(d.bar,"");
+  d=planDisplay(d.state,both,1,179);
   assert.equal(d.bar,null);
-  d=planDisplay(d.state,both,1,80);
+  d=planDisplay(d.state,both,1,180);
+  assert.match(d.bar,/Pickaxe/);
+  d=planDisplay(d.state,both,1,200);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,both,1,220);
   assert.match(d.bar,/CRITICAL.*Helmet/);
 });
 test("only critical crossing emits unsolicited chat and repair rearms",()=>{
@@ -93,18 +140,25 @@ test("six equipment slots read without inventory writes; player state private",(
   const slots=Object.fromEntries(["Mainhand","Offhand","Head","Chest","Legs","Feet"].map(s=>[s,s]));
   const calls=[],messages={a:[],b:[]},bars={a:[],b:[]};
   function player(id,damage){
-    return {id,isSneaking:false,getComponent(name){
+    return {id,selectedSlotIndex:0,getComponent(name){
       assert.equal(name,"minecraft:equippable");
       return {getEquipment(slot){calls.push(slot);return slot==="Mainhand"?item(damage):undefined;}};
     },sendMessage(m){messages[id].push(m);},onScreenDisplay:{setActionBar(m){bars[id].push(m);}}};
   }
   const a=player("a",98), b=player("b",20);
-  const sys={currentTick:20,runInterval(fn,ticks){assert.equal(ticks,20);this.step=fn;}};
+  const sys={currentTick:20,runInterval(fn,ticks){assert.equal(ticks,1);this.step=fn;}};
   installDurability({getAllPlayers:()=>[a,b]},sys,slots);
   sys.step();
   assert.deepEqual(calls.slice(0,6),Object.keys(slots));
   assert.equal(messages.a.length,1);assert.equal(messages.b.length,0);
+  assert.deepEqual(bars,{a:[],b:[]});
+  sys.currentTick=100;sys.step();
   assert.match(bars.a[0],/2\/100/);assert.match(bars.b[0],/80\/100/);
-  sys.currentTick=40;sys.step();assert.equal(messages.a.length,1);
-  assert.equal(bars.a.length,2);assert.equal(bars.b.length,1);
+  assert.equal(calls.length,24);
+  b.selectedSlotIndex=1;
+  sys.currentTick=101;sys.step();
+  assert.equal(calls.length,24);
+  assert.equal(bars.a.length,1);assert.equal(bars.b[1],"");
+  sys.currentTick=120;sys.step();assert.equal(messages.a.length,1);
+  assert.equal(bars.a.length,2);assert.equal(bars.b.length,2);
 });
