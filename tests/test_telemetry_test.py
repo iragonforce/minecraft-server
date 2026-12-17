@@ -11,6 +11,14 @@ PACK_ID = h["PACK_ID"]
 
 
 class TelemetryHarnessTests(unittest.TestCase):
+    def test_isolated_properties_keep_survival_and_disable_online_auth(self):
+        settings = dict(line.split("=", 1) for line in h["isolated_properties"]().splitlines())
+        self.assertEqual(settings["online-mode"], "false")
+        self.assertEqual(settings["allow-cheats"], "false")
+        self.assertEqual(settings["gamemode"], "survival")
+        self.assertEqual(settings["difficulty"], "hard")
+        self.assertEqual(settings["content-log-console-output-enabled"], "true")
+
     def test_versioned_binary_preferred(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
