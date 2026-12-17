@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readDurability, severity, actionBar, planWarnings, readEquipment, installDurability } from "../packs/vanilla-plus-durability/scripts/durability.js";
+import { readDurability, severity, planDisplay, planWarnings, readEquipment, installDurability } from "../packs/vanilla-plus-durability/scripts/durability.js";
 
 const item = (damage,max=100,type="minecraft:diamond_pickaxe")=>({
   typeId:type,getComponent(id){assert.equal(id,"minecraft:durability");return Object.freeze({damage,maxDurability:max});}
@@ -24,49 +24,70 @@ test("warning bands use exact ratio, not rounded display",()=>{
   assert.equal(severity(value(3)),2);
   assert.equal(severity(readDurability(item(899,1000))),0);
 });
-test("numeric held, weakest equipped and crouched equipment overview",()=>{
-  const head=value(80,"minecraft:diamond_helmet"), feet=value(20,"minecraft:diamond_boots");
-  assert.equal(actionBar({Mainhand:value(80),Head:head,Feet:feet},false),"Diamond Pickaxe · 80/100 (80%)");
-  assert.equal(actionBar({Head:head,Feet:feet},false),"Diamond Boots · 20/100 (20%)");
-  assert.equal(actionBar({Head:head,Feet:feet},true),"Head 80/100 · Feet 20/100");
-  assert.equal(actionBar({},true),null);
+test("normal tool preview fires once, not during wear or crouching",()=>{
+  let d=planDisplay(undefined,{Mainhand:value(80)},0,20);
+  assert.equal(d.bar,"Diamond Pickaxe · 80/100 (80%)");
+  d=planDisplay(d.state,{Mainhand:value(79)},0,40);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,{Mainhand:value(10)},0,60);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,{Mainhand:value(10)},1,80);
+  assert.match(d.bar,/Low durability.*10\/100/);
+  d=planDisplay(d.state,{},1,100);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,{Mainhand:value(9)},1,120);
+  assert.match(d.bar,/Low durability.*9\/100/);
 });
-test("low and critical crossing alerts, no repeated alert while remaining low",()=>{
-  let next=planWarnings(undefined,{Mainhand:value(11)},0);
-  assert.equal(next.message,null);
-  next=planWarnings(next.state,{Mainhand:value(10)},20);
-  assert.match(next.message,/Low durability.*10\/100/);
-  next=planWarnings(next.state,{Mainhand:value(9)},40);
-  assert.equal(next.message,null);
-  next=planWarnings(next.state,{Mainhand:value(3)},60);
-  assert.match(next.message,/CRITICAL.*3\/100/);
-  next=planWarnings(next.state,{Mainhand:value(2)},400);
-  assert.equal(next.message,null);
+test("healthy armor never produces a continuous action bar",()=>{
+  const equipment={Head:value(80,"minecraft:diamond_helmet"),Feet:value(20,"minecraft:diamond_boots")};
+  let d=planDisplay(undefined,equipment,0,20);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,equipment,0,100);
+  assert.equal(d.bar,null);
 });
-test("repair rearms warnings, cooldown defers until eligible",()=>{
+test("critical tool stays visible until repaired, put away or broken",()=>{
+  let d=planDisplay(undefined,{Mainhand:value(80)},0,20);
+  d=planDisplay(d.state,{Mainhand:value(3)},0,40);
+  assert.match(d.bar,/CRITICAL.*3\/100/);
+  d=planDisplay(d.state,{Mainhand:value(2)},0,60);
+  assert.match(d.bar,/CRITICAL.*2\/100/);
+  d=planDisplay(d.state,{Mainhand:value(30)},0,80);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,{},0,100);
+  assert.equal(d.bar,null);
+});
+test("normal selection previews briefly before critical armor resumes",()=>{
+  const armor={Head:value(2,"minecraft:diamond_helmet")};
+  let d=planDisplay(undefined,armor,0,20);
+  assert.match(d.bar,/CRITICAL.*Helmet/);
+  const both={...armor,Mainhand:value(80)};
+  d=planDisplay(d.state,both,1,40);
+  assert.match(d.bar,/Pickaxe/);
+  d=planDisplay(d.state,both,1,60);
+  assert.equal(d.bar,null);
+  d=planDisplay(d.state,both,1,80);
+  assert.match(d.bar,/CRITICAL.*Helmet/);
+});
+test("only critical crossing emits unsolicited chat and repair rearms",()=>{
   let next=planWarnings(undefined,{Mainhand:value(10)},0);
-  next=planWarnings(next.state,{Mainhand:value(50)},20);
-  next=planWarnings(next.state,{Mainhand:value(9)},40);
   assert.equal(next.message,null);
-  next=planWarnings(next.state,{Mainhand:value(8)},200);
-  assert.match(next.message,/Low durability.*8\/100/);
+  next=planWarnings(next.state,{Mainhand:value(3)},20);
+  assert.match(next.message,/CRITICAL.*3\/100/);
+  next=planWarnings(next.state,{Mainhand:value(2)},40);
+  assert.equal(next.message,null);
+  next=planWarnings(next.state,{Mainhand:value(50)},60);
+  next=planWarnings(next.state,{Mainhand:value(2)},80);
+  assert.equal(next.message,null);
+  next=planWarnings(next.state,{Mainhand:value(2)},220);
+  assert.match(next.message,/CRITICAL/);
 });
-test("aggregate armor and shield warnings; critical priority and pending low",()=>{
+test("aggregate critical armor and shield, ignore low armor",()=>{
   const equipment={Head:value(2,"minecraft:diamond_helmet"),Offhand:value(3,"minecraft:shield"),Feet:value(10,"minecraft:diamond_boots")};
   let next=planWarnings(undefined,equipment,0);
   assert.match(next.message,/CRITICAL.*Offhand.*Shield.*Head.*Helmet/);
   assert.doesNotMatch(next.message,/Feet/);
-  next=planWarnings(next.state,equipment,20);
-  assert.match(next.message,/Low durability.*Feet.*Boots/);
   next=planWarnings(next.state,equipment,400);
   assert.equal(next.message,null);
-});
-test("swap cooldown prevents spam and alerts new low equipment later",()=>{
-  let next=planWarnings(undefined,{Mainhand:value(10)},0);
-  next=planWarnings(next.state,{Mainhand:value(10,"minecraft:iron_sword")},20);
-  assert.equal(next.message,null);
-  next=planWarnings(next.state,{Mainhand:value(9,"minecraft:iron_sword")},200);
-  assert.match(next.message,/Iron Sword/);
 });
 test("six equipment slots read without inventory writes; player state private",()=>{
   const slots=Object.fromEntries(["Mainhand","Offhand","Head","Chest","Legs","Feet"].map(s=>[s,s]));
@@ -77,12 +98,13 @@ test("six equipment slots read without inventory writes; player state private",(
       return {getEquipment(slot){calls.push(slot);return slot==="Mainhand"?item(damage):undefined;}};
     },sendMessage(m){messages[id].push(m);},onScreenDisplay:{setActionBar(m){bars[id].push(m);}}};
   }
-  const a=player("a",90), b=player("b",20);
+  const a=player("a",98), b=player("b",20);
   const sys={currentTick:20,runInterval(fn,ticks){assert.equal(ticks,20);this.step=fn;}};
   installDurability({getAllPlayers:()=>[a,b]},sys,slots);
   sys.step();
   assert.deepEqual(calls.slice(0,6),Object.keys(slots));
   assert.equal(messages.a.length,1);assert.equal(messages.b.length,0);
-  assert.match(bars.a[0],/10\/100/);assert.match(bars.b[0],/80\/100/);
+  assert.match(bars.a[0],/2\/100/);assert.match(bars.b[0],/80\/100/);
   sys.currentTick=40;sys.step();assert.equal(messages.a.length,1);
+  assert.equal(bars.a.length,2);assert.equal(bars.b.length,1);
 });
