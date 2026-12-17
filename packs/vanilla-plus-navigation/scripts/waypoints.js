@@ -15,7 +15,7 @@ export function loadWaypoints(world, id) {
   if (typeof raw !== "string") throw Error("Invalid waypoint data");
   const list = JSON.parse(raw);
   if (!Array.isArray(list) || list.length > LIMIT ||
-      list.some(p => !p || normalizeName(p.name) !== p.name || !DIMENSIONS[p.dimension] ||
+      list.some(p => !p || normalizeName(p.name) !== p.name || !Object.hasOwn(DIMENSIONS,p.dimension) ||
         ![p.x,p.y,p.z].every(Number.isSafeInteger)) ||
       new Set(list.map(p => nameKey(p.name))).size !== list.length) throw Error("Invalid waypoint data");
   return list;
@@ -23,7 +23,7 @@ export function loadWaypoints(world, id) {
 export function saveWaypoint(world, id, input, point) {
   const name = normalizeName(input);
   if (!name) return "Use 1–32 letters, numbers, spaces, underscores or hyphens; start with a letter or number.";
-  if (!point || !DIMENSIONS[point.dimension] || ![point.x,point.y,point.z].every(Number.isSafeInteger)) return "Invalid location.";
+  if (!point || !Object.hasOwn(DIMENSIONS,point.dimension) || ![point.x,point.y,point.z].every(Number.isSafeInteger)) return "Invalid location.";
   const list = loadWaypoints(world,id);
   if (list.some(p => nameKey(p.name) === nameKey(name))) return "A waypoint with that name already exists.";
   if (list.length >= LIMIT) return "Maximum 32 waypoints. Delete one first.";
@@ -100,7 +100,7 @@ export function installWaypoints(world, system, ActionFormData, ModalFormData, r
       const id = player.id;
       present.add(id);
       try {
-        const held = player.getComponent("minecraft:inventory")?.container?.getItem(player.selectedSlotIndex);
+        const held = player.isSneaking ? player.getComponent("minecraft:inventory")?.container?.getItem(player.selectedSlotIndex) : undefined;
         const active = player.isSneaking && held?.typeId === "minecraft:compass";
         const next = gesture(states.get(id),active,system.currentTick);
         states.set(id,next);
