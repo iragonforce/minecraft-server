@@ -197,18 +197,21 @@ def main():
     if inspect(LIVE)["Id"] != live["Id"]:
         raise RuntimeError("Bedrock changed during preflight")
 
-    stopped = False
+    stop_attempted = False
     originals_ready = False
+    pack_added = False
+    association_changed = False
+    compose_changed = False
     try:
+        stop_attempted = True
         compose("stop", "-t", "60", LIVE)
-        stopped = True
         if inspect(LIVE)["State"]["Running"]:
             raise RuntimeError("Bedrock still running")
         for p in (TARGET, PROPS, ASSOC):
             if p.exists():
                 cmd("cp", "-a", "--", str(p), str(recovery / p.name))
         originals_ready = True
-        # Abort if the world pack association changed during staging.
+        # Re-read the association from the stopped world before installing.
         expected_assoc = (recovery / ASSOC.name)
         # associate on the stopped world's exact preimage, preserving all entries.
         if expected_assoc.exists():
@@ -224,7 +227,11 @@ def main():
             staged = Path(tmp) / "pack"
             cmd("cp", "-a", "--", str(staged_pack), str(staged))
             os.rename(staged, PACK)
+        pack_added = True
         atomic_restore(staged_world / ASSOC.name, ASSOC)
+        association_changed = True
+        # Mark before apply in case the installer writes and then reports failure.
+        compose_changed = True
         install(ops, apply=True)
         if TARGET.read_bytes() != desired:
             raise RuntimeError("Compose readback mismatch")
@@ -253,22 +260,28 @@ def main():
         print("PASS: Hard survival, cheats disabled, online authentication retained")
         print("PENDING: Real player-event ingestion and Xbox join")
     except BaseException:
-        if stopped:
+        if stop_attempted:
             print("FAIL: Deployment verification; restoring preimages", flush=True)
             if originals_ready:
                 compose("stop", "-t", "60", LIVE)
                 if inspect(LIVE)["State"]["Running"]:
                     raise RuntimeError("Rollback refused: Bedrock still running")
                 # Only remove the newly installed pack; never restore an old world.
-                if PACK.exists():
+                if pack_added and PACK.exists():
                     shutil.move(str(PACK), str(recovery / "failed-pack"))
-                if (recovery / ASSOC.name).exists():
-                    atomic_restore(recovery / ASSOC.name, ASSOC)
-                elif ASSOC.exists():
-                    shutil.move(str(ASSOC), str(recovery / "failed-association.json"))
-                atomic_restore(recovery / TARGET.name, TARGET)
-                atomic_restore(recovery / PROPS.name, PROPS)
-                compose("up", "-d", "--no-deps", "--force-recreate", "--pull", "never", LIVE)
+                if association_changed:
+                    if (recovery / ASSOC.name).exists():
+                        atomic_restore(recovery / ASSOC.name, ASSOC)
+                    elif ASSOC.exists():
+                        shutil.move(str(ASSOC), str(recovery / "failed-association.json"))
+                if compose_changed:
+                    if TARGET.read_bytes() not in (original, desired):
+                        raise RuntimeError("Rollback refused: unexpected concurrent Compose change")
+                    atomic_restore(recovery / TARGET.name, TARGET)
+                    atomic_restore(recovery / PROPS.name, PROPS)
+                    compose("up", "-d", "--no-deps", "--force-recreate", "--pull", "never", LIVE)
+                else:
+                    compose("start", LIVE)
             else:
                 compose("start", LIVE)
             wait_healthy()
