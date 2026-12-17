@@ -22,3 +22,11 @@ Remaining: automatic hotbar refill, double doors, seed-consuming crop replanting
 Owner-provided Nexus output for 5133b7a426bb6e083f4f73478ec987913359dfae confirms 21/21 tests passed, verified backup restored into a network-none Bedrock 1.26.70.3 container, navigation 0.2.0 and telemetry startup, actual detached-item durability and equipment enum API probe, fresh telemetry snapshot with player record, and unchanged healthy production identity. Test artifacts: /srv/containers/data/minecraft-durability-test.9m7meujz. Real player equipment readings and HUD remain unverified.
 
 Production installer: bin/durability-deploy.py. Read-only preflight by default; --apply requires the verified Compose digest, exact existing navigation/telemetry associations, no active operations and zero players. Creates fresh verified offline recovery set, appends the independent durability pack association without replacing prior packs, restarts the same Bedrock container, verifies three fresh startup markers and a telemetry snapshot, and attempts targeted rollback on failure. No Compose changes or world rollback.
+
+## HUD refinement — durability 0.1.1
+
+Owner screenshot confirmed 0.1.0 displays real held-item durability but its action bar overlaps the vanilla item/enchantment tooltip. The held item now displays only remaining/max and percentage. On a hotbar selection change, clear our recent action bar once, suppress further action-bar writes for 60 ticks, and restart the delay on another selection. Slot polling covers first observation and missed events. Armor fallback and crouched equipment overview keep their labels. Private low/critical warnings retain independent 20-tick monitoring and cooldowns; no inventory writes or resource pack.
+
+Local regression suite: 24 tests passed, including rapid swaps, player isolation, warning delivery during suppression, missed events and reconnect. Isolated 1.26.70.3 startup and production upgrade still require Nexus execution. Actual client tooltip duration and overlap must be accepted in game.
+
+The deployment script verifies the exact original 0.1.0 pack bytes and association, preserves UUID and all other packs, backs up the stopped world and original pack, upgrades to 0.1.1, and attempts targeted rollback on startup failure.
