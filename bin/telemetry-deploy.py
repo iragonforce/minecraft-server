@@ -86,23 +86,31 @@ def install(ops, apply=False):
         raise RuntimeError(f"Ops deployment guard returned {result.returncode}")
 
 
-def backups():
-    return {b["id"] for b in json.loads(cmd("docker", "exec", MANAGER,
-            "craftcontrol", "backup", "list"))["backups"]}
+def require_clean_stop(info, expected_id):
+    state = info["State"]
+    if (info["Id"] != expected_id or state["Running"] or
+            state.get("Status") != "exited" or state.get("ExitCode") != 0 or
+            state.get("OOMKilled")):
+        raise RuntimeError("Bedrock did not stop cleanly; refusing offline backup")
 
 
-def fresh_backup():
-    before = backups()
-    cmd("docker", "exec", MANAGER, "craftcontrol", "backup", "create", timeout=600)
-    new = backups() - before
-    if len(new) != 1:
-        raise RuntimeError("Could not uniquely identify new coordinated backup")
-    backup = new.pop()
+def fresh_backup(expected_id):
+    # CraftControl skips save hold/query when Bedrock is stopped.
+    require_clean_stop(inspect(LIVE), expected_id)
+    created = json.loads(cmd("docker", "exec", MANAGER, "craftcontrol",
+                             "backup", "create", "--world", "Serega Craft", timeout=600))
+    backup = created.get("id", "")
+    if created.get("ok") is not True or not re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z", backup):
+        raise RuntimeError("Invalid coordinated backup creation receipt")
     result = json.loads(cmd("docker", "exec", MANAGER, "craftcontrol",
                             "backup", "verify", backup, timeout=300))
-    if result.get("ok") is not True or result["manifest"]["world"] != "Serega Craft":
+    if (result.get("ok") is not True or result.get("id") != backup or
+            result["manifest"]["world"] != "Serega Craft" or
+            not {"manager.db", "world.tar.gz", "configuration.tar.gz"} <=
+            result["manifest"]["files"].keys()):
         raise RuntimeError("New backup verification failed")
-    print(f"PASS: Fresh coordinated backup verified: {backup}")
+    require_clean_stop(inspect(LIVE), expected_id)
+    print(f"PASS: Fresh offline coordinated backup verified: {backup}")
     return backup
 
 
@@ -197,8 +205,6 @@ def main():
         p.chmod(0o755 if p.is_dir() else 0o644)
     os.chown(staged_world / ASSOC.name, 568, 568)
     (staged_world / ASSOC.name).chmod(0o644)
-    backup = fresh_backup()
-    (recovery / "backup-id").write_text(backup + "\n")
     require_empty()
     if TARGET.read_bytes() != original:
         raise RuntimeError("Compose changed during preflight")
@@ -213,8 +219,10 @@ def main():
     try:
         stop_attempted = True
         compose("stop", "-t", "60", LIVE)
-        if inspect(LIVE)["State"]["Running"]:
-            raise RuntimeError("Bedrock still running")
+        require_clean_stop(inspect(LIVE), live["Id"])
+        print("PASS: Bedrock stopped cleanly; creating offline recovery set", flush=True)
+        backup = fresh_backup(live["Id"])
+        (recovery / "backup-id").write_text(backup + "\n")
         for p in (TARGET, PROPS, ASSOC):
             if p.exists():
                 cmd("cp", "-a", "--", str(p), str(recovery / p.name))
