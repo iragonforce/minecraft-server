@@ -1,6 +1,6 @@
 // Read-only equipment monitoring. Never change an ItemStack or the inventory.
 const LOW = 10, CRITICAL = 3, COOLDOWN = 200;
-const SLOT_SETTLE = 8, TITLE_STAY = 20, TITLE_FADE = 8, EQUIPMENT_POLL = 20;
+const HELD_COOLDOWN = 80, EQUIPMENT_POLL = 20;
 const SLOTS = ["Mainhand", "Offhand", "Head", "Chest", "Legs", "Feet"];
 
 export function readDurability(item) {
@@ -29,44 +29,22 @@ function reading(value) {
 function detail(value) {
   return displayName(value.type)+" · "+reading(value);
 }
-// Track selection between equipment polls to avoid showing stale values.
-// The short settle window coalesces rapid swaps, not the vanilla tooltip.
-export function planDisplay(previous, equipment, selectedSlot, tick) {
-  let state = previous, subtitle = null;
-  function settle() {
-    if (tick-(state?.lastWrite??-Infinity) < TITLE_STAY+TITLE_FADE) subtitle = "";
-    state = {slot:selectedSlot,settledAt:tick+SLOT_SETTLE,pending:true,previewUntil:0};
-  }
-  if (!state || state.slot !== selectedSlot) settle();
-  if (equipment === null) return {state,subtitle};
-
-  const held = equipment.Mainhand;
-  const signature = held ? held.type+":"+held.max : null;
-  if (state.signature !== undefined && signature !== state.signature) settle();
-  const remaining = held?.remaining;
-  const pending = !!held && (state.pending || remaining !== state.remaining);
-  state = {...state,signature,remaining,pending};
-  if (tick < state.settledAt) return {state,subtitle};
-
-  const critical = SLOTS.filter(slot=>equipment[slot] && severity(equipment[slot])===2);
-  const weakest = held && severity(held)===2 ? "Mainhand" :
-    critical.reduce((a,b)=>a===null || equipment[b].ratio<equipment[a].ratio?b:a,null);
-  if (weakest===null) state.lastCritical = null;
-  if (pending && severity(held)!==2) {
-    subtitle = (severity(held)===1?"Low · ":"")+reading(held);
-    state.previewUntil = tick+TITLE_STAY+TITLE_FADE;
-  } else if (weakest!==null && (weakest==="Mainhand" || !held || tick>=state.previewUntil)) {
-    const line = "CRITICAL · "+(weakest==="Mainhand"?reading(held):detail(equipment[weakest]))+
-      (critical.length>1?" (+"+(critical.length-1)+" more)":"");
-    if (pending || line !== state.lastCritical) subtitle = line;
-    state.lastCritical = line;
-  }
-  state.pending = false;
-  if (subtitle !== null) state.lastWrite = tick;
-  return {state,subtitle};
+// Baseline is the first observed or last reported value, so changes during
+// the cooldown collapse to the latest reading, including after wear stops.
+// A selection change discards the previous item's reading, not the cooldown.
+export function planHeldNotice(previous, held, slot, tick, alreadyReported=false) {
+  const state = {slot,last:alreadyReported?tick:(previous?.last??-Infinity)};
+  if (!held) return {state,message:null};
+  state.signature = held.type+":"+held.max;
+  const same = previous?.slot===slot && previous?.signature===state.signature;
+  state.baseline = same && !alreadyReported ? previous.baseline : held.remaining;
+  if (state.baseline===held.remaining || tick-state.last<HELD_COOLDOWN) return {state,message:null};
+  state.baseline = held.remaining;
+  state.last = tick;
+  return {state,message:"Durability: "+reading(held)};
 }
 
-// Only critical equipment produces unsolicited private chat warnings.
+// Only critical equipment produces unsolicited warning messages.
 // A repair or removal rearms the alert; switching slots cannot spam chat.
 export function planWarnings(previous, equipment, tick) {
   const slots = {}, pending = [];
@@ -83,7 +61,7 @@ export function planWarnings(previous, equipment, tick) {
   }
   if (!pending.length || tick-last<COOLDOWN) return {state:{slots,last},message:null};
   for (const slot of pending) slots[slot].alerted=true;
-  return {state:{slots,last:tick},message:"[Vanilla+] CRITICAL: "+
+  return {state:{slots,last:tick},mainhand:pending.includes("Mainhand"),message:"[Vanilla+] CRITICAL: "+
     pending.map(slot=>slot+" — "+detail(equipment[slot])).join("; ")};
 }
 
@@ -111,23 +89,19 @@ export function installDurability(world, system, equipmentSlot, report=()=>{}) {
       try {
         const previous = states.get(id);
         const slot = player.selectedSlotIndex;
-        if (!sample && previous?.display && previous.display.slot === slot) continue;
-        const equipment = sample ? readEquipment(player,equipmentSlot) : null;
-        const display = planDisplay(previous?.display,equipment,slot,tick);
-        let warning = previous?.warning;
-        if (sample) {
-          const next = planWarnings(warning,equipment,tick);
-          if (next.message) player.sendMessage(next.message);
-          warning = next.state;
+        if (!sample) {
+          if (previous?.held?.slot !== slot) {
+            const reset = planHeldNotice(previous?.held,null,slot,tick);
+            states.set(id,{warning:previous?.warning,held:reset.state});
+          }
+          continue;
         }
-        if (display.subtitle === "") player.onScreenDisplay.setTitle("");
-        else if (display.subtitle !== null) {
-          // A nonempty blank title displays only the short subtitle.
-          player.onScreenDisplay.setTitle("\u00a0",{
-            subtitle:display.subtitle,fadeInDuration:0,stayDuration:TITLE_STAY,fadeOutDuration:TITLE_FADE
-          });
-        }
-        states.set(id,{warning,display:display.state});
+        const equipment = readEquipment(player,equipmentSlot);
+        const warning = planWarnings(previous?.warning,equipment,tick);
+        const held = planHeldNotice(previous?.held,equipment.Mainhand,slot,tick,warning.mainhand);
+        if (warning.message) player.sendMessage(warning.message);
+        if (held.message) player.sendMessage(held.message);
+        states.set(id,{warning:warning.state,held:held.state});
       } catch (_) {
         if(tick-lastError>=600) {
           report("durability monitor failed");

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readDurability, severity, planDisplay, planWarnings, readEquipment, installDurability } from "../packs/vanilla-plus-durability/scripts/durability.js";
+import { readDurability, severity, planHeldNotice, planWarnings, readEquipment, installDurability } from "../packs/vanilla-plus-durability/scripts/durability.js";
 
 const item = (damage,max=100,type="minecraft:diamond_pickaxe")=>({
   typeId:type,getComponent(id){assert.equal(id,"minecraft:durability");return Object.freeze({damage,maxDurability:max});}
@@ -24,57 +24,58 @@ test("warning bands use exact ratio, not rounded display",()=>{
   assert.equal(severity(value(3)),2);
   assert.equal(severity(readDurability(item(899,1000))),0);
 });
-function assertSubtitles(steps) {
+function assertNotices(steps) {
   let state;
-  for (const [tick,slot,equipment,expected] of steps) {
-    const next=planDisplay(state,equipment,slot,tick);
-    if (expected instanceof RegExp) assert.match(next.subtitle,expected,`tick ${tick}`);
-    else assert.equal(next.subtitle,expected,`tick ${tick}`);
+  for (const [tick,slot,held,expected,reported] of steps) {
+    const next=planHeldNotice(state,held,slot,tick,reported);
+    assert.equal(next.message,expected,`tick ${tick}`);
     state=next.state;
   }
 }
-const held=(remaining,type)=>({Mainhand:value(remaining,type)});
-test("show the latest held reading once after the selected slot settles",()=>{
-  assertSubtitles([
-    [20,0,held(80),null],[27,0,held(79),null],[28,0,held(78),"78/100 (78%)"],[40,0,held(78),null]
+test("selecting or holding an unchanged tool does not post a message",()=>{
+  const pick=value(80), axe=value(55,"minecraft:diamond_axe");
+  assertNotices([
+    [20,0,pick,null],[40,1,axe,null],[60,0,pick,null],[140,0,pick,null]
   ]);
 });
-test("exact held value refreshes on wear and repair without a slot switch",()=>{
-  const damage=n=>({Mainhand:readDurability(item(n,1000))});
-  assertSubtitles([
-    [0,0,damage(198),null],[20,0,damage(198),"802/1000 (80%)"],[40,0,damage(199),"801/1000 (80%)"],
-    [60,0,damage(199),null],[80,0,damage(900),"Low · 100/1000 (10%)"],[100,0,damage(100),"900/1000 (90%)"]
+test("notice exact wear even at the same percentage; coalesce and retain the latest repair",()=>{
+  const damage=n=>readDurability(item(n,1000));
+  assertNotices([
+    [0,0,damage(198),null],[20,0,damage(199),"Durability: 801/1000 (80%)"],
+    [40,0,damage(200),null],[60,0,damage(201),null],[80,0,damage(191),null],
+    [99,0,damage(191),null],[100,0,damage(191),"Durability: 809/1000 (80%)"],[180,0,damage(191),null]
   ]);
 });
-test("rapid slot switches clear the active subtitle once and coalesce previews",()=>{
-  const pick=held(80), axe=held(55,"minecraft:diamond_axe");
-  assertSubtitles([
-    [0,0,pick,null],[80,0,pick,"80/100 (80%)"],[81,1,null,""],[82,0,null,null],[83,1,null,null],
-    [90,1,axe,null],[91,1,axe,"55/100 (55%)"]
+test("slot switches discard stale queued readings but keep the per-player rate limit",()=>{
+  const axe=n=>value(n,"minecraft:diamond_axe");
+  assertNotices([
+    [0,0,value(80),null],[20,0,value(79),"Durability: 79/100 (79%)"],[40,0,value(78),null],
+    [41,1,null,null],[42,0,null,null],[43,1,null,null],[60,1,axe(55),null],[80,1,axe(54),null],
+    [100,1,axe(54),"Durability: 54/100 (54%)"],[180,0,value(78),null]
   ]);
 });
-test("same-slot replacement waits and does not keep the previous item preview",()=>{
-  const pick=held(80), axe=held(55,"minecraft:diamond_axe");
-  assertSubtitles([
-    [0,0,pick,null],[80,0,pick,"80/100 (80%)"],[100,0,axe,""],[107,0,axe,null],[108,0,axe,"55/100 (55%)"]
+test("same-slot replacement with a different item type resets the baseline",()=>{
+  const axe=n=>value(n,"minecraft:diamond_axe");
+  assertNotices([
+    [0,0,value(80),null],[20,0,axe(55),null],[40,0,axe(54),"Durability: 54/100 (54%)"]
   ]);
 });
-test("noncritical armor never produces a subtitle",()=>{
-  const armor={Head:value(80,"minecraft:diamond_helmet"),Feet:value(20,"minecraft:diamond_boots")};
-  assertSubtitles([[20,0,armor,null],[100,0,armor,null]]);
-});
-test("critical updates show held wear and never pin unchanged text onscreen",()=>{
-  const Head=value(1,"minecraft:diamond_helmet");
-  assertSubtitles([
-    [0,0,held(80),null],[20,0,{...held(3),Head},/CRITICAL.*3\/100/],[40,0,{...held(2),Head},/CRITICAL.*2\/100/],
-    [60,0,{...held(2),Head},null],[80,0,held(30),"30/100 (30%)"],[100,0,{},""],[120,0,{},null]
+test("no queued notice after a tool breaks or is put away",()=>{
+  assertNotices([
+    [0,0,value(7),null],[20,0,value(6),"Durability: 6/100 (6%)"],[40,0,value(5),null],
+    [60,0,null,null],[100,0,null,null],[120,0,value(70),null]
   ]);
 });
-test("normal selection precedes a single critical armor subtitle",()=>{
-  const armor={Head:value(2,"minecraft:diamond_helmet")}, both={...armor,...held(80)};
-  assertSubtitles([
-    [0,0,armor,null],[80,0,armor,/CRITICAL.*Helmet/],[100,1,both,""],[108,1,both,"80/100 (80%)"],
-    [135,1,both,null],[136,1,both,/CRITICAL.*Helmet/],[156,1,both,null]
+test("a mainhand critical warning reports the value only once",()=>{
+  assertNotices([
+    [0,0,value(5),null],[20,0,value(3),null,true],[40,0,value(2),null],[99,0,value(2),null],
+    [100,0,value(2),"Durability: 2/100 (2%)"],[180,0,value(2),null]
+  ]);
+});
+test("wear followed by repair back to the last reported value stays quiet",()=>{
+  assertNotices([
+    [0,0,value(80),null],[20,0,value(79),"Durability: 79/100 (79%)"],[40,0,value(78),null],
+    [60,0,value(79),null],[100,0,value(79),null]
   ]);
 });
 test("only critical crossing emits unsolicited chat and repair rearms",()=>{
@@ -98,16 +99,14 @@ test("aggregate critical armor and shield, ignore low armor",()=>{
   next=planWarnings(next.state,equipment,400);
   assert.equal(next.message,null);
 });
-test("six equipment slots read without inventory writes; player state private",()=>{
+test("six slots are read; updates are private and never touch any overlay",()=>{
   const slots=Object.fromEntries(["Mainhand","Offhand","Head","Chest","Legs","Feet"].map(s=>[s,s]));
-  const calls=[],messages={a:[],b:[]},titles={a:[],b:[]},errors=[];
+  const calls=[],messages={a:[],b:[]},errors=[];
   function player(id,damage){
-    return {id,selectedSlotIndex:0,getComponent(name){
+    return {id,damage,selectedSlotIndex:0,getComponent(name){
       assert.equal(name,"minecraft:equippable");
-      return {getEquipment(slot){calls.push(slot);return slot==="Mainhand"?item(damage):undefined;}};
-    },sendMessage(m){messages[id].push(m);},onScreenDisplay:{
-      setTitle(...args){titles[id].push(args);},setActionBar(){throw Error("durability wrote to the action bar");}
-    }};
+      return {getEquipment:slot=>{calls.push(slot);return slot==="Mainhand"?item(this.damage):undefined;}};
+    },sendMessage(m){messages[id].push(m);},get onScreenDisplay(){throw Error("unexpected overlay access");}};
   }
   const a=player("a",98), b=player("b",20);
   const sys={currentTick:20,runInterval(fn,ticks){assert.equal(ticks,1);this.step=fn;}};
@@ -115,16 +114,17 @@ test("six equipment slots read without inventory writes; player state private",(
   sys.step();
   assert.deepEqual(calls.slice(0,6),Object.keys(slots));
   assert.equal(messages.a.length,1);assert.equal(messages.b.length,0);
-  assert.deepEqual(titles,{a:[],b:[]});
+  b.damage=21;
   sys.currentTick=40;sys.step();
-  assert.deepEqual(titles.a[0],["\u00a0",{subtitle:"CRITICAL · 2/100 (2%)",fadeInDuration:0,stayDuration:20,fadeOutDuration:8}]);
-  assert.equal(titles.b[0][1].subtitle,"80/100 (80%)");
+  assert.deepEqual(messages.b,["Durability: 79/100 (79%)"]);
   assert.equal(calls.length,24);
   b.selectedSlotIndex=1;
   sys.currentTick=41;sys.step();
+  b.selectedSlotIndex=0;
+  sys.currentTick=42;sys.step();
   assert.equal(calls.length,24);
-  assert.equal(titles.a.length,1);assert.deepEqual(titles.b[1],[""]);
-  sys.currentTick=60;sys.step();assert.equal(messages.a.length,1);
-  assert.equal(titles.a.length,1);assert.equal(titles.b[2][1].subtitle,"80/100 (80%)");
+  b.damage=22;
+  sys.currentTick=120;sys.step();
+  assert.equal(messages.a.length,1);assert.equal(messages.b.length,1);
   assert.deepEqual(errors,[]);
 });
