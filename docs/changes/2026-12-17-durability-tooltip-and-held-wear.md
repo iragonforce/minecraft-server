@@ -11,4 +11,10 @@ Xbox play confirmed that the 0.1.1 reading fades but overlaps the vanilla enchan
 
 ## Deployment and acceptance
 
-Re-run preflight from the pinned revision before an approved `--apply`; zero players must be rechecked at deployment time. The installer preserves the old pack and original world association and uses them for targeted rollback, without reverting world data. On Xbox, rapidly switch to an enchanted tool, verify the tooltip is unobscured, then let the preview fade and wear the tool without switching. Verify that the new count appears and fades again while idle. Client rendering and the 80-tick timing remain unverified until this test.
+Owner-approved deployment used the pinned implementation revision on Nexus on December 17, 2026. The guarded script confirmed zero players before stopping Bedrock and verified a fresh offline coordinated backup before modifying the pack or association.
+
+- Verified: Production restarted at `2026-12-17T22:40:56Z` with the same container ID and remained healthy. The installed 0.1.2 file hashes matched the pinned Git revision, and readback against the recovery copy showed only the durability world association changed.
+- Verified: The same Bedrock 1.26.70.3 runtime loaded durability 0.1.2, navigation 0.2.0 and CraftControl telemetry and completed a fresh telemetry snapshot. The LAN relay service was active; Hard survival, disabled cheats, online authentication and allowlist were unchanged.
+- Verified: The protected recovery set contains the original world pack association and the 0.1.1 pack matching revision `5fd2d05cc95c8ed09d0c725aa77c5679ed1a3d63`. For rollback, use those two artifacts during a guarded zero-player stop; do not revert world data. No rollback was needed.
+
+On Xbox, rapidly switch to an enchanted tool, verify the tooltip is unobscured, then let the preview fade and wear the tool without switching. Verify that the new count appears and fades again while idle. Client rendering and the 80-tick timing remain unverified until this test.

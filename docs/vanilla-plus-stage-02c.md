@@ -41,6 +41,8 @@ Production preflight and upgrade passed with zero players, verified new offline 
 
 ## HUD correction 0.1.2 — tooltip quiet window and held-tool updates
 
+Deployed and verified on Nexus on December 17, 2026. [Production verification and rollback](changes/2026-12-17-durability-tooltip-and-held-wear.md). Xbox gameplay acceptance is pending.
+
 Xbox play confirmed that 0.1.1 fades but its selection preview still overlaps the vanilla enchantment tooltip. The pack now checks the selected slot each tick and clears recent durability text once on a switch. It waits 80 ticks (about four seconds at 20 TPS) from the latest switch before showing durability on the next equipment sample. An observed item-type or maximum-durability change in the same slot also starts the quiet window. The window applies to all action-bar text from this pack, not private critical chat.
 
 Equipment is still sampled every 20 ticks. For a held tool, a change in remaining uses triggers an updated reading after the quiet window, even if the displayed percentage is unchanged. Changes during the window coalesce into the latest value. An unchanged noncritical reading is not rewritten; the client lets it fade. Critical equipment still refreshes after the quiet window. Continuous wear can keep the reading visible while using the tool. No resource pack, inventory changes, API version change or world settings change.
