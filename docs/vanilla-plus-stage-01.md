@@ -85,3 +85,9 @@ separately approved; telemetry dynamic properties may remain after disabling.
 Each later feature requires separate compatibility tests and a deployment
 decision. Inventory details are deliberately excluded from CraftControl's
 telemetry contract; any inventory viewer needs its own access controls.
+
+## Production deployment — 2026-12-17
+
+Authorized by owner. Deployment revision [be2fec2](https://github.com/iragonforce/minecraft-server/commit/be2fec27964a10455d1adf2a5699e3cb21487b42) completed successfully on Nexus. The live save-hold handshake failed on an earlier attempt; the revised installer cleanly stopped Bedrock and created a fresh verified coordinated backup (20261217T195717.848551Z) before modifying production. The Ops configuration guard applied only the console content logging change. Telemetry startup and requested snapshot passed. CraftControl recognizes the pack as installed and enabled, with Hard survival, disabled cheats and online authentication preserved. No rollback was needed.
+
+Remaining acceptance: actual player statistics ingestion, Xbox connection, and next scheduled online backup. The failed live-backup handshake requires separate investigation if it recurs. See the Ops change record on feat/minecraft-telemetry-20261217.
