@@ -9,5 +9,5 @@ system.run(() => {
     throw Error("Vanilla+ durability API probe failed");
   }
   installDurability(world,system,EquipmentSlot,message=>console.warn("[VANILLA_PLUS_DURABILITY] "+message));
-  console.warn("[VANILLA_PLUS_DURABILITY] ready 0.1.0");
+  console.warn("[VANILLA_PLUS_DURABILITY] ready 0.1.1");
 });
