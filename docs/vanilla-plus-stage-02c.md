@@ -61,6 +61,8 @@ Historical verification used revision `91bc6256ad47f707a4f98b2bfafacfd32a44e521`
 
 ## Durability 0.1.4 — private wear notices without overlays
 
+Deployed and verified on Nexus on December 17, 2026. [Production verification and rollback](changes/2026-12-17-durability-private-wear-notices.md). Xbox message visibility is pending player acceptance.
+
 Durability no longer writes to either the title UI or the action bar. A changed remaining-use count on a held tool posts one compact, private chat line, limited to one ordinary reading every 80 ticks per player. The latest net change is reported when that window ends, even if wear stops. Switching slots sets a new baseline instead of posting or reporting stale values. A mainhand critical warning includes the current reading without sending a duplicate; private critical warnings still work separately. Same-slot replacements of indistinguishable item types and maximum durability cannot be identified separately. Vanilla chat visibility settings apply.
 
 Run Node regressions and the existing network-isolated `bin/durability-hud-test.py --run` on Nexus against a verified coordinated backup. The guarded installer requires the exact 0.1.3 source, zero players, a fresh offline backup, and verified rollback copies. To accept on Xbox, hold a damageable tool, use it without switching, and verify a private numeric line appears with no title or action bar from the pack. Confirm that simply switching tools sends nothing.
