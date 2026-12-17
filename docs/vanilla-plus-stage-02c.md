@@ -53,6 +53,8 @@ Xbox acceptance: rapidly select enchanted tools and confirm the tooltip is unobs
 
 ## HUD correction 0.1.3 — use a subtitle instead of the action bar
 
+Deployed and verified on Nexus on December 17, 2026. [Production verification and rollback](changes/2026-12-17-durability-subtitle.md). Xbox gameplay acceptance failed: the subtitle obscured too much of the screen.
+
 After the Xbox retest still showed overlap, durability stopped writing to the action bar. The stable `ScreenDisplay.setTitle` API sends a brief numeric subtitle (20 ticks shown, then an 8-tick fade). The selected slot still settles for eight ticks to coalesce rapid switches, not to time the vanilla tooltip. The count updates on observed held-tool wear or repair without switching slots. Unchanged critical readings no longer keep the subtitle visible; private critical chat thresholds and cooldown are unchanged. Titles share the client title UI with other title producers. No resource pack, inventory writes or Script API version change.
 
 Run `node --test tests/*.test.mjs` and the existing network-isolated `bin/durability-hud-test.py --run` on Nexus with a verified coordinated backup. The guarded installer checks the exact 0.1.2 source, saves that pack and the original association for targeted rollback, and requires a fresh offline backup and zero players before promotion. Use `--apply` only after approval. Xbox acceptance must verify that selecting an enchanted tool and wearing it without switching show a readable subtitle without obscuring the vanilla tooltip.
