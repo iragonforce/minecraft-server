@@ -1,6 +1,6 @@
 # Vanilla+ stage 02C — durability
 
-Status: isolated acceptance passed; production installation staged, not deployed.
+Status: isolated acceptance passed; production installation verified on 2026-12-17. Actual player acceptance pending.
 
 Independent behavior pack 0.1.0, stable @minecraft/server 2.0.0. Reads actual ItemDurabilityComponent.damage and maxDurability from equipped stacks, using EquipmentSlot via EntityEquippableComponent. References: https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/itemdurabilitycomponent and https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/entityequippablecomponent
 
@@ -22,3 +22,7 @@ Remaining: automatic hotbar refill, double doors, seed-consuming crop replanting
 Owner-provided Nexus output for 5133b7a426bb6e083f4f73478ec987913359dfae confirms 21/21 tests passed, verified backup restored into a network-none Bedrock 1.26.70.3 container, navigation 0.2.0 and telemetry startup, actual detached-item durability and equipment enum API probe, fresh telemetry snapshot with player record, and unchanged healthy production identity. Test artifacts: /srv/containers/data/minecraft-durability-test.9m7meujz. Real player equipment readings and HUD remain unverified.
 
 Production installer: bin/durability-deploy.py. Read-only preflight by default; --apply requires the verified Compose digest, exact existing navigation/telemetry associations, no active operations and zero players. Creates fresh verified offline recovery set, appends the independent durability pack association without replacing prior packs, restarts the same Bedrock container, verifies three fresh startup markers and a telemetry snapshot, and attempts targeted rollback on failure. No Compose changes or world rollback.
+
+## Production deployment — 2026-12-17
+
+Owner-provided Nexus output for revision bb4da04e148be743af2359a213f9df39e275fe0c confirms zero connected players, verified offline coordinated backup 20261217T221516.826684Z, recovery directory /var/backups/homelab/minecraft-bedrock/durability-zdsr9394, durability API probe and all three pack startup checks, and fresh telemetry snapshot. Existing Compose, image, Hard survival, disabled cheats and authentication preserved. No rollback required. In-game durability display, warnings and controller acceptance remain pending, along with earlier navigation real-player acceptance.
