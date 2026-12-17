@@ -1,6 +1,6 @@
 # Vanilla+ stage 02A — navigation
 
-Status: isolated acceptance passed, production deployment staged, not yet applied. The separate behavior pack uses stable @minecraft/server 2.0.0, already exercised by the telemetry deployment on Bedrock 1.26.70.3.
+Status: isolated acceptance passed; production installation verified on 2026-12-17. Real-player acceptance pending. The separate behavior pack uses stable @minecraft/server 2.0.0, already exercised by the telemetry deployment on Bedrock 1.26.70.3.
 
 - Private death notice on respawn or next join, with dimension and block coordinates. A world dynamic property keyed by player ID holds only the pending death record, removed after successful delivery. The pack does not keep a death history.
 - Approximate Nether/Overworld X/Z conversion on dimension transitions between those dimensions and in death notices. Y is not converted; portal placement is not guaranteed by the ratio. End transitions have no conversion.
@@ -24,3 +24,7 @@ CraftControl: native console and roster fixes deployed; the missing lifecycle Co
 Owner-provided Nexus output for revision 2920731ba82edb71fb01a0cc57efd68e5925ce95: all five regression tests passed; the verified coordinated backup was restored in a network-none container running Bedrock 1.26.70.3; both packs initialized without detected script errors, and the telemetry snapshot succeeded. Production container identity and health were unchanged. Test artifacts: /srv/containers/data/minecraft-navigation-test.9qth8q4d.
 
 Production installer: `bin/navigation-deploy.py` (dry-run by default, `--apply` to install). It checks the verified Ops Compose digest, idle state, zero players and active telemetry association; stops only Bedrock, verifies a fresh offline coordinated backup, installs the new pack and appends its association, and starts the same container. No Compose change. Checks only fresh startup messages and telemetry snapshot after restart. On failure, restores only its own pack/association changes, not an older world. Real-player acceptance remains pending.
+
+## Production installation — 2026-12-17
+
+Owner-provided Nexus output for installer revision d7000abcc63e1ef51f8744318fc85629c186d43c confirms zero connected players, fresh verified offline coordinated backup 20261217T220100.162608Z, recovery directory /var/backups/homelab/minecraft-bedrock/navigation-pidrbhlo, navigation and telemetry startup, and fresh telemetry snapshot. Existing Compose, image, Hard survival, disabled cheats and authentication were preserved. No rollback was required. Actual death, portal and Xbox acceptance remain pending. Do not claim those checks passed until a connected player verifies them.
