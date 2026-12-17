@@ -1,8 +1,10 @@
 """Pure guard regressions; these tests never touch Docker or production."""
 import pathlib
+import json
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch, Mock
 
 d = runpy.run_path(str(pathlib.Path(__file__).resolve().parents[1] / "bin/telemetry-deploy.py"))
 
@@ -27,6 +29,35 @@ class TelemetryDeploymentTests(unittest.TestCase):
         self.assertEqual(d["parse_player_count"]("There are 0/10 players online\nThere are 2/10 players online:"), 2)
         with self.assertRaises(ValueError):
             d["parse_player_count"]("Server started.")
+
+    def test_clean_stop_requires_same_container_and_normal_exit(self):
+        valid = {"Id": "original", "State": {"Running": False, "Status": "exited", "ExitCode": 0, "OOMKilled": False}}
+        d["require_clean_stop"](valid, "original")
+        with self.assertRaises(RuntimeError):
+            d["require_clean_stop"](valid, "different")
+        for key, bad in (("Running", True), ("Status", "running"), ("ExitCode", 137), ("OOMKilled", True)):
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                d["require_clean_stop"]({"Id": "original", "State": dict(valid["State"], **{key: bad})}, "original")
+
+    def test_offline_backup_uses_exact_creation_receipt(self):
+        valid = {"Id": "original", "State": {"Running": False, "Status": "exited", "ExitCode": 0}}
+        backup_id = "20261217T180000.123456Z"
+        receipt = {"ok": True, "id": backup_id, "manifest": {"world": "Serega Craft", "files": dict.fromkeys(("manager.db", "world.tar.gz", "configuration.tar.gz"))}}
+        command = Mock(side_effect=[json.dumps(receipt), json.dumps(receipt)])
+        inspect = Mock(return_value=valid)
+        with patch.dict(d["fresh_backup"].__globals__, {"cmd": command, "inspect": inspect}):
+            self.assertEqual(d["fresh_backup"]("original"), backup_id)
+        self.assertEqual(inspect.call_count, 2)
+        self.assertEqual(command.call_args_list[0].args[-3:], ("create", "--world", "Serega Craft"))
+        self.assertEqual(command.call_args_list[1].args[-2:], ("verify", backup_id))
+
+    def test_running_server_refuses_backup_without_invoking_cli(self):
+        command = Mock()
+        inspect = Mock(return_value={"Id": "original", "State": {"Running": True}})
+        with patch.dict(d["fresh_backup"].__globals__, {"cmd": command, "inspect": inspect}):
+            with self.assertRaises(RuntimeError):
+                d["fresh_backup"]("original")
+        command.assert_not_called()
 
     def test_properties(self):
         with tempfile.TemporaryDirectory() as temp:
