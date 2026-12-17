@@ -1,6 +1,6 @@
 # Vanilla+ stage 02A — navigation
 
-Status: staged, not deployed. The separate behavior pack uses stable @minecraft/server 2.0.0, already exercised by the telemetry deployment on Bedrock 1.26.70.3.
+Status: isolated acceptance passed, production deployment staged, not yet applied. The separate behavior pack uses stable @minecraft/server 2.0.0, already exercised by the telemetry deployment on Bedrock 1.26.70.3.
 
 - Private death notice on respawn or next join, with dimension and block coordinates. A world dynamic property keyed by player ID holds only the pending death record, removed after successful delivery. The pack does not keep a death history.
 - Approximate Nether/Overworld X/Z conversion on dimension transitions between those dimensions and in death notices. Y is not converted; portal placement is not guaranteed by the ratio. End transitions have no conversion.
@@ -18,3 +18,9 @@ Status: staged, not deployed. The separate behavior pack uses stable @minecraft/
 Named waypoints without teleportation and on-demand conversion UI, then durability display/warnings, hotbar refill, double doors and seed-consuming harvesting/replanting. Keep existing telemetry pack independent. Resource pack visuals and external infrastructure follow after behavior acceptance.
 
 CraftControl: native console and roster fixes deployed; the missing lifecycle Compose access remains deferred. Use the verified host-side operations instead of the panel for production restarts. Existing scheduled online backup handshake still requires acceptance.
+
+## Isolated acceptance — 2026-12-17
+
+Owner-provided Nexus output for revision 2920731ba82edb71fb01a0cc57efd68e5925ce95: all five regression tests passed; the verified coordinated backup was restored in a network-none container running Bedrock 1.26.70.3; both packs initialized without detected script errors, and the telemetry snapshot succeeded. Production container identity and health were unchanged. Test artifacts: /srv/containers/data/minecraft-navigation-test.9qth8q4d.
+
+Production installer: `bin/navigation-deploy.py` (dry-run by default, `--apply` to install). It checks the verified Ops Compose digest, idle state, zero players and active telemetry association; stops only Bedrock, verifies a fresh offline coordinated backup, installs the new pack and appends its association, and starts the same container. No Compose change. Checks only fresh startup messages and telemetry snapshot after restart. On failure, restores only its own pack/association changes, not an older world. Real-player acceptance remains pending.
