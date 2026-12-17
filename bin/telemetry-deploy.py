@@ -75,7 +75,15 @@ def install(ops, apply=False):
             "--repo", str(ops), "--target", str(TARGET)]
     if apply:
         args.append("--apply")
-    print(cmd(*args).strip())
+    # The Ops guard reports structured conflicts on stdout, not stderr.
+    # Expose both streams for this non-secret, target-specific operation.
+    result = subprocess.run(args, text=True, capture_output=True, timeout=60)
+    if result.stdout:
+        print(result.stdout.strip(), flush=True)
+    if result.stderr:
+        print(result.stderr.strip(), flush=True)
+    if result.returncode:
+        raise RuntimeError(f"Ops deployment guard returned {result.returncode}")
 
 
 def backups():
