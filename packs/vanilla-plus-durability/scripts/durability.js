@@ -1,7 +1,6 @@
 // Read-only equipment monitoring. Never change an ItemStack or the inventory.
 const LOW = 10, CRITICAL = 3, COOLDOWN = 200;
 const SLOTS = ["Mainhand", "Offhand", "Head", "Chest", "Legs", "Feet"];
-const SHORT = {Offhand:"Offhand",Head:"Head",Chest:"Chest",Legs:"Legs",Feet:"Feet"};
 
 export function readDurability(item) {
   if (!item) return null;
@@ -26,43 +25,44 @@ function numbers(value) {
 function detail(value) {
   return displayName(value.type)+" · "+numbers(value)+" ("+value.percent+"%)";
 }
-export function actionBar(equipment, sneaking) {
+// A normal reading is sent exactly once on selection. The client owns
+// the natural fade; repeatedly writing the same text prevents expiration.
+export function planDisplay(previous, equipment, selectedSlot, tick) {
   const held = equipment.Mainhand;
-  const others = SLOTS.slice(1).filter(slot => equipment[slot]);
-  if (sneaking && !held && others.length)
-    return others.map(slot=>SHORT[slot]+" "+numbers(equipment[slot])).join(" · ");
-  if (held) return detail(held);
-  if (!others.length) return null;
-  const weakest = others.reduce((a,b)=>equipment[a].ratio<=equipment[b].ratio?a:b);
-  return detail(equipment[weakest]);
+  const signature = held ? selectedSlot+":"+held.type+":"+held.max : null;
+  const selected = signature !== null && signature !== previous?.signature;
+  const critical = SLOTS.filter(slot=>equipment[slot] && severity(equipment[slot])===2);
+  const weakest = critical.reduce((a,b)=>a===null || equipment[b].ratio<equipment[a].ratio?b:a,null);
+  const previewUntil = selected && severity(held)!==2 ? tick+40 : previous?.previewUntil??0;
+  let bar = null;
+  if (selected && severity(held)!==2) {
+    bar = (severity(held)===1?"Low durability · ":"")+detail(held);
+  } else if (weakest!==null && (severity(equipment[weakest])===2) &&
+             (weakest==="Mainhand" || !held || tick>=previewUntil)) {
+    bar = "CRITICAL · "+detail(equipment[weakest])+(critical.length>1?" (+"+(critical.length-1)+" more)":"");
+  }
+  return {state:{signature,previewUntil:signature===null?0:previewUntil},bar};
 }
 
-// Track warnings per equipment slot; aggregate by level and limit to one
-// notification per player per severity every ten seconds. A critical
-// warning can escalate immediately after a low warning.
+// Only critical equipment produces unsolicited private chat warnings.
+// A repair or removal rearms the alert; switching slots cannot spam chat.
 export function planWarnings(previous, equipment, tick) {
-  const slots = {}, pending = [[],[],[]];
-  const last = {...(previous?.last || {})};
+  const slots = {}, pending = [];
+  const last = previous?.last??-Infinity;
   for (const slot of SLOTS) {
     const value = equipment[slot];
     if (!value) continue;
-    const level = severity(value), signature = value.type+":"+value.max;
-    const old = previous?.slots?.[slot];
-    const alerted = old?.signature === signature ? Math.min(level,old.alerted) : 0;
-    slots[slot] = {signature,alerted};
-    if (level > alerted) pending[level].push(slot);
+    const signature = value.type+":"+value.max;
+    const critical = severity(value)===2;
+    const alerted = critical && previous?.slots?.[slot]?.signature===signature &&
+      previous.slots[slot].alerted;
+    slots[slot]={signature,alerted:!!alerted};
+    if (critical && !alerted) pending.push(slot);
   }
-  const level = pending[2].length && tick-(last[2]??-Infinity)>=COOLDOWN ? 2 :
-    pending[1].length && tick-(last[1]??-Infinity)>=COOLDOWN ? 1 : 0;
-  let message = null;
-  if (level) {
-    const selected = pending[level];
-    message = "[Vanilla+] "+(level===2?"CRITICAL":"Low durability")+": "+
-      selected.map(slot=>slot+" — "+detail(equipment[slot])).join("; ");
-    for(const slot of selected) slots[slot].alerted=level;
-    last[level]=tick;
-  }
-  return {state:{slots,last},message};
+  if (!pending.length || tick-last<COOLDOWN) return {state:{slots,last},message:null};
+  for (const slot of pending) slots[slot].alerted=true;
+  return {state:{slots,last:tick},message:"[Vanilla+] CRITICAL: "+
+    pending.map(slot=>slot+" — "+detail(equipment[slot])).join("; ")};
 }
 
 export function readEquipment(player, equipmentSlot) {
@@ -86,13 +86,12 @@ export function installDurability(world, system, equipmentSlot, report=()=>{}) {
       present.add(id);
       try {
         const equipment = readEquipment(player,equipmentSlot);
-        const next = planWarnings(states.get(id),equipment,tick);
-        if(next.message) player.sendMessage(next.message);
-        states.set(id,next.state);
-        const bar = actionBar(equipment,player.isSneaking);
-        // Do not clear another pack's action bar; when no durable item is
-        // equipped the existing text expires naturally.
-        if(bar) player.onScreenDisplay.setActionBar(bar);
+        const previous = states.get(id);
+        const warning = planWarnings(previous?.warning,equipment,tick);
+        const display = planDisplay(previous?.display,equipment,player.selectedSlotIndex,tick);
+        if(warning.message) player.sendMessage(warning.message);
+        if(display.bar) player.onScreenDisplay.setActionBar(display.bar);
+        states.set(id,{warning:warning.state,display:display.state});
       } catch (_) {
         if(tick-lastError>=600) {
           report("durability monitor failed");
