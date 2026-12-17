@@ -41,12 +41,18 @@ Production preflight and upgrade passed with zero players, verified new offline 
 
 ## HUD correction 0.1.2 — tooltip quiet window and held-tool updates
 
-Deployed and verified on Nexus on December 17, 2026. [Production verification and rollback](changes/2026-12-17-durability-tooltip-and-held-wear.md). Xbox gameplay acceptance is pending.
+Deployed and verified on Nexus on December 17, 2026. [Production verification and rollback](changes/2026-12-17-durability-tooltip-and-held-wear.md). Xbox testing still found tooltip overlap; the timed action-bar approach did not pass client acceptance.
 
 Xbox play confirmed that 0.1.1 fades but its selection preview still overlaps the vanilla enchantment tooltip. The pack now checks the selected slot each tick and clears recent durability text once on a switch. It waits 80 ticks (about four seconds at 20 TPS) from the latest switch before showing durability on the next equipment sample. An observed item-type or maximum-durability change in the same slot also starts the quiet window. The window applies to all action-bar text from this pack, not private critical chat.
 
 Equipment is still sampled every 20 ticks. For a held tool, a change in remaining uses triggers an updated reading after the quiet window, even if the displayed percentage is unchanged. Changes during the window coalesce into the latest value. An unchanged noncritical reading is not rewritten; the client lets it fade. Critical equipment still refreshes after the quiet window. Continuous wear can keep the reading visible while using the tool. No resource pack, inventory changes, API version change or world settings change.
 
-Use `node --test tests/*.test.mjs`, then on Nexus use `sudo python3 bin/durability-hud-test.py --backup-id 20261217T222007.413065Z --run`. `sudo python3 bin/durability-hud-deploy.py` is read-only preflight. Use `--apply` only with production approval and all guards satisfied. The upgrade requires the exact deployed 0.1.1 preimage and preserves a verified copy of that pack and the original association; rollback leaves world data intact.
+Historical acceptance at `2730c22c620bebf79e9e7e655113367d86217c8b`: Node regressions, isolated Bedrock startup, and the approved guarded upgrade from the exact 0.1.1 preimage. Rollback preserves world data.
 
 Xbox acceptance: rapidly select enchanted tools and confirm the tooltip is unobscured; after the preview fades, wear down a held tool without changing slots and confirm the updated count appears and fades again when idle. The client tooltip duration and empty action-bar behavior cannot be verified by a network-isolated server run.
+
+## HUD correction 0.1.3 — use a subtitle instead of the action bar
+
+After the Xbox retest still showed overlap, durability stopped writing to the action bar. The stable `ScreenDisplay.setTitle` API sends a brief numeric subtitle (20 ticks shown, then an 8-tick fade). The selected slot still settles for eight ticks to coalesce rapid switches, not to time the vanilla tooltip. The count updates on observed held-tool wear or repair without switching slots. Unchanged critical readings no longer keep the subtitle visible; private critical chat thresholds and cooldown are unchanged. Titles share the client title UI with other title producers. No resource pack, inventory writes or Script API version change.
+
+Run `node --test tests/*.test.mjs` and the existing network-isolated `bin/durability-hud-test.py --run` on Nexus with a verified coordinated backup. The guarded installer checks the exact 0.1.2 source, saves that pack and the original association for targeted rollback, and requires a fresh offline backup and zero players before promotion. Use `--apply` only after approval. Xbox acceptance must verify that selecting an enchanted tool and wearing it without switching show a readable subtitle without obscuring the vanilla tooltip.

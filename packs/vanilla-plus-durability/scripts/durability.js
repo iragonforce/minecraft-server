@@ -1,6 +1,6 @@
 // Read-only equipment monitoring. Never change an ItemStack or the inventory.
 const LOW = 10, CRITICAL = 3, COOLDOWN = 200;
-const TOOLTIP_QUIET = 80, ARMOR_PREVIEW = 40, EQUIPMENT_POLL = 20;
+const SLOT_SETTLE = 8, TITLE_STAY = 20, TITLE_FADE = 8, EQUIPMENT_POLL = 20;
 const SLOTS = ["Mainhand", "Offhand", "Head", "Chest", "Legs", "Feet"];
 
 export function readDurability(item) {
@@ -23,40 +23,47 @@ function displayName(type) {
 function numbers(value) {
   return value.remaining+"/"+value.max;
 }
-function detail(value) {
-  return displayName(value.type)+" · "+numbers(value)+" ("+value.percent+"%)";
+function reading(value) {
+  return numbers(value)+" ("+value.percent+"%)";
 }
-// A null equipment sample tracks selection between equipment polls. An
-// empty bar clears recent pack text once, before the client tooltip fades.
+function detail(value) {
+  return displayName(value.type)+" · "+reading(value);
+}
+// Track selection between equipment polls to avoid showing stale values.
+// The short settle window coalesces rapid swaps, not the vanilla tooltip.
 export function planDisplay(previous, equipment, selectedSlot, tick) {
-  let state = previous, bar = null;
-  function quiet() {
-    if (tick-(state?.lastWrite??-Infinity) <= TOOLTIP_QUIET) bar = "";
-    state = {slot:selectedSlot,quietUntil:tick+TOOLTIP_QUIET,pending:true,previewUntil:0};
+  let state = previous, subtitle = null;
+  function settle() {
+    if (tick-(state?.lastWrite??-Infinity) < TITLE_STAY+TITLE_FADE) subtitle = "";
+    state = {slot:selectedSlot,settledAt:tick+SLOT_SETTLE,pending:true,previewUntil:0};
   }
-  if (!state || state.slot !== selectedSlot) quiet();
-  if (equipment === null) return {state,bar};
+  if (!state || state.slot !== selectedSlot) settle();
+  if (equipment === null) return {state,subtitle};
 
   const held = equipment.Mainhand;
   const signature = held ? held.type+":"+held.max : null;
-  if (state.signature !== undefined && signature !== state.signature) quiet();
+  if (state.signature !== undefined && signature !== state.signature) settle();
   const remaining = held?.remaining;
   const pending = !!held && (state.pending || remaining !== state.remaining);
   state = {...state,signature,remaining,pending};
-  if (tick < state.quietUntil) return {state,bar};
+  if (tick < state.settledAt) return {state,subtitle};
 
   const critical = SLOTS.filter(slot=>equipment[slot] && severity(equipment[slot])===2);
-  const weakest = critical.reduce((a,b)=>a===null || equipment[b].ratio<equipment[a].ratio?b:a,null);
+  const weakest = held && severity(held)===2 ? "Mainhand" :
+    critical.reduce((a,b)=>a===null || equipment[b].ratio<equipment[a].ratio?b:a,null);
+  if (weakest===null) state.lastCritical = null;
   if (pending && severity(held)!==2) {
-    // The client fades the text naturally until another observed change.
-    bar = (severity(held)===1?"Low durability · ":"")+detail(held);
-    state.previewUntil = tick+ARMOR_PREVIEW;
+    subtitle = (severity(held)===1?"Low · ":"")+reading(held);
+    state.previewUntil = tick+TITLE_STAY+TITLE_FADE;
   } else if (weakest!==null && (weakest==="Mainhand" || !held || tick>=state.previewUntil)) {
-    bar = "CRITICAL · "+detail(equipment[weakest])+(critical.length>1?" (+"+(critical.length-1)+" more)":"");
+    const line = "CRITICAL · "+(weakest==="Mainhand"?reading(held):detail(equipment[weakest]))+
+      (critical.length>1?" (+"+(critical.length-1)+" more)":"");
+    if (pending || line !== state.lastCritical) subtitle = line;
+    state.lastCritical = line;
   }
   state.pending = false;
-  if (bar !== null) state.lastWrite = tick;
-  return {state,bar};
+  if (subtitle !== null) state.lastWrite = tick;
+  return {state,subtitle};
 }
 
 // Only critical equipment produces unsolicited private chat warnings.
@@ -113,7 +120,13 @@ export function installDurability(world, system, equipmentSlot, report=()=>{}) {
           if (next.message) player.sendMessage(next.message);
           warning = next.state;
         }
-        if (display.bar !== null) player.onScreenDisplay.setActionBar(display.bar);
+        if (display.subtitle === "") player.onScreenDisplay.setTitle("");
+        else if (display.subtitle !== null) {
+          // A nonempty blank title displays only the short subtitle.
+          player.onScreenDisplay.setTitle("\u00a0",{
+            subtitle:display.subtitle,fadeInDuration:0,stayDuration:TITLE_STAY,fadeOutDuration:TITLE_FADE
+          });
+        }
         states.set(id,{warning,display:display.state});
       } catch (_) {
         if(tick-lastError>=600) {

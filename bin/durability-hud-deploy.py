@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guarded durability HUD 0.1.1 to 0.1.2 upgrade; dry-run by default."""
+"""Guarded durability HUD 0.1.2 to 0.1.3 upgrade; dry-run by default."""
 import argparse
 from datetime import datetime, timezone
 import fcntl
@@ -20,13 +20,13 @@ LIVE, MANAGER = h["LIVE"], h["MANAGER"]
 DATA, WORLD, ASSOC, PROPS, TARGET = (h[k] for k in ("DATA", "WORLD", "ASSOC", "PROPS", "TARGET"))
 PACK = DATA / "behavior_packs/vanilla-plus-durability"
 SOURCE = Path(__file__).resolve().parents[1] / "packs/vanilla-plus-durability"
-OLD_DURABILITY = {"pack_id": "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11", "version": [0, 1, 1]}
-DURABILITY = {**OLD_DURABILITY, "version": [0, 1, 2]}
+OLD_DURABILITY = {"pack_id": "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11", "version": [0, 1, 2]}
+DURABILITY = {**OLD_DURABILITY, "version": [0, 1, 3]}
 NAV = {"pack_id": "9d725eda-a68c-4db9-8199-350449855ee7", "version": [0, 2, 0]}
 OLD_FILES = {
-    "manifest.json": "4b315aa0f84fb45f5d004164d9214b56895c7693",
-    "scripts/main.js": "7572b27af2e6596df2cc6c3de53c3ba4f56358fe",
-    "scripts/durability.js": "11b5299284c1778d6fdcbc3e3f6f251fb85fc222",
+    "manifest.json": "e97a3b78f7f657ff79df6ccddbc320c51364ef31",
+    "scripts/main.js": "41654bd70f79bc02f0498b47db4c0dbfdd292205",
+    "scripts/durability.js": "8256fbd28729e4c8ae7b4b0ac39c16b90a4e10b6",
 }
 TELEMETRY = {"pack_id": "8c916948-76c6-4aa5-91e0-97671dfd3830", "version": [0, 6, 0]}
 COMPOSE_SHA = "a6b10d2dd2631e6cfa52949e0b3dde46edd06d1e5a4c558f3bf6a073f0e8c5c1"
@@ -55,7 +55,7 @@ def associations():
     if not isinstance(entries, list) or TELEMETRY not in entries or NAV not in entries:
         raise RuntimeError("Expected existing telemetry association")
     if [item for item in entries if item.get("pack_id") == DURABILITY["pack_id"]] != [OLD_DURABILITY]:
-        raise RuntimeError("Expected exactly one durability 0.1.1 association")
+        raise RuntimeError("Expected exactly one durability 0.1.2 association")
     return entries
 
 
@@ -76,7 +76,7 @@ def file_map(root):
 
 def verify_old():
     if file_map(PACK) != OLD_FILES:
-        raise RuntimeError("Installed 0.1.1 pack differs from tested source")
+        raise RuntimeError("Installed 0.1.2 pack differs from tested source")
 
 
 def verify_source():
@@ -124,7 +124,7 @@ def verify_start(live, since):
         raise RuntimeError("Unexpected container or image replacement")
     require_config()
     log = wait_for(since, lambda s: "[VANILLA_PLUS_NAV] ready 0.2.0" in s
-                   and "[VANILLA_PLUS_DURABILITY] ready 0.1.2" in s
+                   and "[VANILLA_PLUS_DURABILITY] ready 0.1.3" in s
                    and event_count(s, "telemetry.started") > 0, "both pack startups")
     count = event_count(log, "snapshot.finished")
     cmd("docker", "exec", LIVE, "send-command", "scriptevent", "bedrock_telemetry:sync", "full")
@@ -198,7 +198,7 @@ def deploy(apply):
         verify_old()
         original = associations()
         cmd("cp", "-a", "--", str(ASSOC), str(recovery / ASSOC.name))
-        old_copy = recovery / "pack-0.1.1"
+        old_copy = recovery / "pack-0.1.2"
         cmd("cp", "-a", "--", str(PACK), str(old_copy))
         if file_map(old_copy) != OLD_FILES:
             raise RuntimeError("Original pack backup verification failed")
@@ -227,12 +227,12 @@ def deploy(apply):
         verify_start(live, since)
         if json.loads(ASSOC.read_text()) != desired:
             raise RuntimeError("Unexpected world pack association after startup")
-        print("PASS: Durability 0.1.2, navigation and telemetry startup; fresh snapshot received")
+        print("PASS: Durability 0.1.3, navigation and telemetry startup; fresh snapshot received")
         print("PASS: Existing Compose, image, Hard survival, disabled cheats and authentication preserved")
         print("PENDING: Xbox tooltip, held-tool wear and critical warning acceptance")
     except BaseException:
         if stop_attempted:
-            print("FAIL: Restoring durability 0.1.1 only", flush=True)
+            print("FAIL: Restoring durability 0.1.2 only", flush=True)
             if inspect(LIVE)["State"]["Running"] and (pack_replaced or association_changed):
                 h["compose"]("stop", "-t", "60", LIVE)
                 h["require_clean_stop"](inspect(LIVE), live["Id"])

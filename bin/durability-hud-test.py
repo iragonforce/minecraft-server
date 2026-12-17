@@ -213,18 +213,18 @@ def main():
     durability = Path(__file__).resolve().parents[1] / "packs/vanilla-plus-durability"
     dur_manifest = json.loads((durability / "manifest.json").read_text())
     dur_header = dur_manifest["header"]
-    if dur_header["uuid"] != "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11" or dur_header["version"] != [0, 1, 2]:
+    if dur_header["uuid"] != "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11" or dur_header["version"] != [0, 1, 3]:
         raise RuntimeError("Unexpected durability pack identity")
     if {"module_name": "@minecraft/server", "version": "2.0.0"} not in dur_manifest["dependencies"]:
         raise RuntimeError("Unexpected durability API dependency")
     dur_target = data / "behavior_packs/vanilla-plus-durability"
     if dur_target.exists():
         old = json.loads((dur_target / "manifest.json").read_text())["header"]
-        if old["uuid"] != dur_header["uuid"] or old["version"] != [0, 1, 1]:
+        if old["uuid"] != dur_header["uuid"] or old["version"] != [0, 1, 2]:
             raise RuntimeError("Unexpected prior durability pack in isolated copy")
         shutil.rmtree(dur_target)
     matches = [item for item in entries if item["pack_id"] == dur_header["uuid"]]
-    prior = [[{"pack_id": dur_header["uuid"], "version": v}] for v in ([0, 1, 0], [0, 1, 1])]
+    prior = [[{"pack_id": dur_header["uuid"], "version": v}] for v in ([0, 1, 0], [0, 1, 1], [0, 1, 2])]
     if matches and matches not in prior:
         raise RuntimeError("Unexpected prior durability association")
     shutil.copytree(durability, dur_target)
@@ -265,7 +265,7 @@ def main():
             log = result.stdout
         print("PASS: Vanilla+ navigation loaded alongside telemetry")
         deadline = time.monotonic() + 45
-        while "[VANILLA_PLUS_DURABILITY] ready 0.1.2" not in log:
+        while "[VANILLA_PLUS_DURABILITY] ready 0.1.3" not in log:
             if time.monotonic() >= deadline or not inspect(name)["State"]["Running"]:
                 raise RuntimeError("Durability API probe/startup not confirmed")
             time.sleep(1)
@@ -274,7 +274,7 @@ def main():
             if result.returncode != 0:
                 raise RuntimeError("Cannot read isolated Bedrock logs")
             log = result.stdout
-        print("PASS: Durability loaded; actual detached item durability and equipment enum probe passed")
+        print("PASS: Durability loaded; actual item durability, equipment enum and title API probes passed")
 
         count = sum(e.get("type") == "snapshot.finished" for e in read_events(log))
         cmd("docker", "exec", name, "sh", "-c",
