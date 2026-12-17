@@ -1,0 +1,18 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Serega Craft Durability HUD",
+    "description": "Compact held-tool and equipment durability labels",
+    "uuid": "2aa38625-b5a7-4394-879d-f2a0873d9d8c",
+    "version": [0, 2, 0],
+    "min_engine_version": [1, 21, 100],
+    "pack_scope": "world"
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "3974dffd-b8e9-4b7d-805e-b57e4a7c5246",
+      "version": [0, 2, 0]
+    }
+  ]
+}

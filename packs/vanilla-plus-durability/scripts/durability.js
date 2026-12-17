@@ -1,7 +1,9 @@
 // Read-only equipment monitoring. Never change an ItemStack or the inventory.
-const LOW = 10, CRITICAL = 3, COOLDOWN = 200;
-const HELD_COOLDOWN = 80, EQUIPMENT_POLL = 20;
+const LOW = 10, CRITICAL = 3;
+const EQUIPMENT_POLL = 10, PREVIEW_TICKS = 40, HUD_REFRESH = 40, HUD_TTL = 80;
 const SLOTS = ["Mainhand", "Offhand", "Head", "Chest", "Legs", "Feet"];
+const LABEL = {Mainhand:"Held",Offhand:"Offhand",Head:"Head",Chest:"Chest",Legs:"Legs",Feet:"Feet"};
+export const HUD_TITLE = "[scdur-held]", HUD_SUBTITLE = "[scdur-side]";
 
 export function readDurability(item) {
   if (!item) return null;
@@ -26,43 +28,46 @@ function numbers(value) {
 function reading(value) {
   return numbers(value)+" ("+value.percent+"%)";
 }
-function detail(value) {
-  return displayName(value.type)+" · "+reading(value);
-}
-// Baseline is the first observed or last reported value, so changes during
-// the cooldown collapse to the latest reading, including after wear stops.
-// A selection change discards the previous item's reading, not the cooldown.
-export function planHeldNotice(previous, held, slot, tick, alreadyReported=false) {
-  const state = {slot,last:alreadyReported?tick:(previous?.last??-Infinity)};
-  if (!held) return {state,message:null};
-  state.signature = held.type+":"+held.max;
-  const same = previous?.slot===slot && previous?.signature===state.signature;
-  state.baseline = same && !alreadyReported ? previous.baseline : held.remaining;
-  if (state.baseline===held.remaining || tick-state.last<HELD_COOLDOWN) return {state,message:null};
-  state.baseline = held.remaining;
-  state.last = tick;
-  return {state,message:"Durability: "+reading(held)};
+function sameItem(a,b) {
+  return !!(a && b && a.type===b.type && a.max===b.max);
 }
 
-// Only critical equipment produces unsolicited warning messages.
-// A repair or removal rearms the alert; switching slots cannot spam chat.
-export function planWarnings(previous, equipment, tick) {
-  const slots = {}, pending = [];
-  const last = previous?.last??-Infinity;
+export function rankWarnings(equipment) {
+  return SLOTS.filter(slot=>equipment[slot] && (equipment[slot].remaining<=1 || severity(equipment[slot])>0))
+    .sort((a,b)=>{
+      const av=equipment[a], bv=equipment[b];
+      return Number(bv.remaining<=1)-Number(av.remaining<=1) || av.ratio-bv.ratio || av.remaining-bv.remaining;
+    });
+}
+
+function warningLine(slot,value) {
+  const color = value.remaining<=1 || severity(value)===2 ? "§c" : "§e";
+  return color+LABEL[slot]+" · "+displayName(value.type)+" "+reading(value)+"§r";
+}
+
+// Compare actual remaining uses rather than rounded percentages or causes:
+// Mending is observable as an increase without needing an XP or repair hook.
+export function planHud(previous, equipment, selectedSlot, tick) {
+  const changes=[];
   for (const slot of SLOTS) {
-    const value = equipment[slot];
-    if (!value) continue;
-    const signature = value.type+":"+value.max;
-    const critical = severity(value)===2;
-    const alerted = critical && previous?.slots?.[slot]?.signature===signature &&
-      previous.slots[slot].alerted;
-    slots[slot]={signature,alerted:!!alerted};
-    if (critical && !alerted) pending.push(slot);
+    if (slot==="Mainhand" && previous?.slot!==selectedSlot) continue;
+    const before=previous?.equipment?.[slot], value=equipment[slot];
+    if (!sameItem(before,value) || before.remaining===value.remaining) continue;
+    const repaired=value.remaining>before.remaining;
+    if (slot==="Mainhand" || repaired) changes.push({slot,value,repaired});
   }
-  if (!pending.length || tick-last<COOLDOWN) return {state:{slots,last},message:null};
-  for (const slot of pending) slots[slot].alerted=true;
-  return {state:{slots,last:tick},mainhand:pending.includes("Mainhand"),message:"[Vanilla+] CRITICAL: "+
-    pending.map(slot=>slot+" — "+detail(equipment[slot])).join("; ")};
+  const preview = changes.length ? {until:tick+PREVIEW_TICKS,changes} :
+    tick<(previous?.preview?.until??0) ? {...previous.preview,changes:previous.preview.changes.filter(change=>{
+      const current=equipment[change.slot];
+      return (change.slot!=="Mainhand" || previous.slot===selectedSlot) &&
+        sameItem(change.value,current) && current.remaining===change.value.remaining;
+    })} : null;
+  const warnings=rankWarnings(equipment);
+  const urgent=warnings.length && equipment[warnings[0]].remaining<=1;
+  const side=(!urgent && preview?.changes.length ? preview.changes.map(({slot,value,repaired})=>
+    (repaired?"§aRepaired ":"§f")+LABEL[slot]+" · "+reading(value)+"§r") :
+    warnings.map(slot=>warningLine(slot,equipment[slot]))).join("\n");
+  return {slot:selectedSlot,equipment,preview,held:equipment.Mainhand?reading(equipment.Mainhand):"",side};
 }
 
 export function readEquipment(player, equipmentSlot) {
@@ -89,19 +94,26 @@ export function installDurability(world, system, equipmentSlot, report=()=>{}) {
       try {
         const previous = states.get(id);
         const slot = player.selectedSlotIndex;
-        if (!sample) {
-          if (previous?.held?.slot !== slot) {
-            const reset = planHeldNotice(previous?.held,null,slot,tick);
-            states.set(id,{warning:previous?.warning,held:reset.state});
-          }
-          continue;
+        if (!sample && (!previous || previous.slot===slot)) continue;
+        let equipment;
+        if (sample) equipment=readEquipment(player,equipmentSlot);
+        else {
+          equipment={...previous.equipment};
+          delete equipment.Mainhand;
         }
-        const equipment = readEquipment(player,equipmentSlot);
-        const warning = planWarnings(previous?.warning,equipment,tick);
-        const held = planHeldNotice(previous?.held,equipment.Mainhand,slot,tick,warning.mainhand);
-        if (warning.message) player.sendMessage(warning.message);
-        if (held.message) player.sendMessage(held.message);
-        states.set(id,{warning:warning.state,held:held.state});
+        const hud=planHud(previous,equipment,slot,tick);
+        hud.sentAt=previous?.sentAt??-Infinity;
+        if (hud.held || hud.side) {
+          if (hud.held!==previous?.held || hud.side!==previous?.side || tick-hud.sentAt>=HUD_REFRESH) {
+            player.onScreenDisplay.setTitle(HUD_TITLE+hud.held,{
+              subtitle:HUD_SUBTITLE+hud.side,fadeInDuration:0,stayDuration:HUD_TTL,fadeOutDuration:0
+            });
+            hud.sentAt=tick;
+          }
+        } else if (previous?.held || previous?.side) {
+          player.onScreenDisplay.setTitle("");
+        }
+        states.set(id,hud);
       } catch (_) {
         if(tick-lastError>=600) {
           report("durability monitor failed");
