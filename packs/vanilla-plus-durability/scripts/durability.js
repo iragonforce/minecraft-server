@@ -1,5 +1,6 @@
 // Read-only equipment monitoring. Never change an ItemStack or the inventory.
 const LOW = 10, CRITICAL = 3, COOLDOWN = 200;
+const HUD_DELAY = 60; // Three seconds at 20 TPS, reset on every slot change.
 const SLOTS = ["Mainhand", "Offhand", "Head", "Chest", "Legs", "Feet"];
 const SHORT = {Offhand:"Offhand",Head:"Head",Chest:"Chest",Legs:"Legs",Feet:"Feet"};
 
@@ -31,7 +32,7 @@ export function actionBar(equipment, sneaking) {
   const others = SLOTS.slice(1).filter(slot => equipment[slot]);
   if (sneaking && !held && others.length)
     return others.map(slot=>SHORT[slot]+" "+numbers(equipment[slot])).join(" · ");
-  if (held) return detail(held);
+  if (held) return numbers(held)+" ("+held.percent+"%)";
   if (!others.length) return null;
   const weakest = others.reduce((a,b)=>equipment[a].ratio<=equipment[b].ratio?a:b);
   return detail(equipment[weakest]);
@@ -77,8 +78,27 @@ export function readEquipment(player, equipmentSlot) {
 }
 
 export function installDurability(world, system, equipmentSlot, report=()=>{}) {
-  const states = new Map();
+  const states = new Map(), hud = new Map();
   let lastError = -Infinity;
+  function reportError(tick) {
+    if(tick-lastError>=600) {
+      report("durability monitor failed");
+      lastError=tick;
+    }
+  }
+  function suppress(player, slot, tick) {
+    const old = hud.get(player.id);
+    hud.set(player.id,{slot,until:tick+HUD_DELAY,lastWrite:-Infinity});
+    // Clear our recent text once; simply stopping refreshes leaves stale
+    // action-bar text overlapping the new vanilla tooltip.
+    if(old && tick-old.lastWrite<=HUD_DELAY)
+      player.onScreenDisplay.setActionBar("");
+  }
+  world.afterEvents.playerHotbarSelectedSlotChange.subscribe(({player,newSlotSelected})=>{
+    const tick=system.currentTick;
+    try { suppress(player,newSlotSelected,tick); }
+    catch (_) { reportError(tick); }
+  });
   return system.runInterval(()=>{
     const tick = system.currentTick, present = new Set();
     for (const player of world.getAllPlayers()) {
@@ -89,17 +109,20 @@ export function installDurability(world, system, equipmentSlot, report=()=>{}) {
         const next = planWarnings(states.get(id),equipment,tick);
         if(next.message) player.sendMessage(next.message);
         states.set(id,next.state);
-        const bar = actionBar(equipment,player.isSneaking);
-        // Do not clear another pack's action bar; when no durable item is
-        // equipped the existing text expires naturally.
-        if(bar) player.onScreenDisplay.setActionBar(bar);
-      } catch (_) {
-        if(tick-lastError>=600) {
-          report("durability monitor failed");
-          lastError=tick;
+        // Slot polling also covers first join/respawn or a missed event.
+        const slot=player.selectedSlotIndex;
+        if(!hud.has(id) || hud.get(id).slot!==slot) suppress(player,slot,tick);
+        const display=hud.get(id);
+        if(tick>=display.until) {
+          const bar=actionBar(equipment,player.isSneaking);
+          if(bar) {
+            player.onScreenDisplay.setActionBar(bar);
+            display.lastWrite=tick;
+          }
         }
-      }
+      } catch (_) { reportError(tick); }
     }
     for(const id of states.keys()) if(!present.has(id)) states.delete(id);
+    for(const id of hud.keys()) if(!present.has(id)) hud.delete(id);
   },20);
 }
