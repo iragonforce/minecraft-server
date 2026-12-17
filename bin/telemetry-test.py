@@ -72,6 +72,17 @@ def associate(pack, world):
     path.write_text(json.dumps(entries, indent=2) + "\n")
 
 
+def isolated_properties():
+    # Network-none test cannot reach authentication services. Never use these
+    # settings for production or attach this test container to a network.
+    return (
+        "server-name=Telemetry isolated test\nlevel-name=Serega Craft\n"
+        "gamemode=survival\ndifficulty=hard\nallow-cheats=false\nonline-mode=false\n"
+        "server-port=19132\nserver-portv6=19133\ntransport=raknet\n"
+        "content-log-console-output-enabled=true\ncontent-log-level=info\n"
+    )
+
+
 def identity(info):
     return (info["Id"], info["State"]["StartedAt"], info["RestartCount"])
 
@@ -170,11 +181,7 @@ def main():
     cmd("docker", "cp", f"{MANAGER}:/app/packs/telemetry/behavior_pack", str(pack))
     associate(pack, world)
     # Never copy production settings, credentials, allowlists or operator files.
-    (data / "server.properties").write_text(
-        "server-name=Telemetry isolated test\nlevel-name=Serega Craft\n"
-        "gamemode=survival\ndifficulty=hard\nallow-cheats=false\nonline-mode=true\n"
-        "server-port=19132\nserver-portv6=19133\ntransport=raknet\n"
-        "content-log-console-output-enabled=true\ncontent-log-level=info\n")
+    (data / "server.properties").write_text(isolated_properties())
     for p in [data, *data.rglob("*")]:
         os.chown(p, 568, 568, follow_symlinks=False)
     print("PASS: Test pack associated; cheats disabled")
@@ -188,6 +195,10 @@ def main():
             before["Image"], "-c",
             "mkfifo /tmp/test-console && exec 3<>/tmp/test-console && exec ./bedrock_server <&3")
         created = True
+        isolated = inspect(name)
+        if isolated["HostConfig"]["NetworkMode"] != "none" or isolated["HostConfig"].get("PortBindings"):
+            raise RuntimeError("Test container is not network-isolated")
+        print("PASS: Test container network disabled; no published ports")
         log, _ = wait_event(name, "telemetry.started")
         print("PASS: Telemetry startup")
         count = sum(e.get("type") == "snapshot.finished" for e in read_events(log))
