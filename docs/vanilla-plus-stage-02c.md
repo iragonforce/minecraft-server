@@ -1,6 +1,6 @@
 # Vanilla+ stage 02C — durability
 
-Status: implementation staged; no production deployment.
+Status: isolated acceptance passed; production installation staged, not deployed.
 
 Independent behavior pack 0.1.0, stable @minecraft/server 2.0.0. Reads actual ItemDurabilityComponent.damage and maxDurability from equipped stacks, using EquipmentSlot via EntityEquippableComponent. References: https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/itemdurabilitycomponent and https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/entityequippablecomponent
 
@@ -16,3 +16,9 @@ Acceptance:
 4. Actual player acceptance: equip damaged tools, shield and armor, verify action bar numbers and crouched equipment overview; observe low/critical warnings during normal play or a disposable test item. No need to risk valuable equipment. Verify other UI remains usable. Existing navigation controller/death/portal checks are still pending.
 
 Remaining: automatic hotbar refill, double doors, seed-consuming crop replanting, resource pack improvements and external infrastructure.
+
+## Isolated acceptance — 2026-12-17
+
+Owner-provided Nexus output for 5133b7a426bb6e083f4f73478ec987913359dfae confirms 21/21 tests passed, verified backup restored into a network-none Bedrock 1.26.70.3 container, navigation 0.2.0 and telemetry startup, actual detached-item durability and equipment enum API probe, fresh telemetry snapshot with player record, and unchanged healthy production identity. Test artifacts: /srv/containers/data/minecraft-durability-test.9m7meujz. Real player equipment readings and HUD remain unverified.
+
+Production installer: bin/durability-deploy.py. Read-only preflight by default; --apply requires the verified Compose digest, exact existing navigation/telemetry associations, no active operations and zero players. Creates fresh verified offline recovery set, appends the independent durability pack association without replacing prior packs, restarts the same Bedrock container, verifies three fresh startup markers and a telemetry snapshot, and attempts targeted rollback on failure. No Compose changes or world rollback.
