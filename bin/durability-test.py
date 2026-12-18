@@ -220,8 +220,14 @@ def main():
     }:
         raise RuntimeError("Unexpected durability API dependency")
     dur_target = data / "behavior_packs/vanilla-plus-durability"
-    if dur_target.exists() or any(item["pack_id"] == dur_header["uuid"] for item in entries):
-        raise RuntimeError("Durability pack already present")
+    if any(item["pack_id"] == dur_header["uuid"] for item in entries):
+        raise RuntimeError("Durability pack already associated in backup")
+    if dur_target.exists():
+        if dur_target.is_symlink() or json.loads((dur_target / "manifest.json").read_text())["header"] != {
+            **dur_header, "description": "Read-only durability for the paired Serega Craft HUD", "version": [0, 2, 0]
+        }:
+            raise RuntimeError("Unexpected inactive durability pack in isolated copy")
+        shutil.rmtree(dur_target)
     resource_assoc = world / "world_resource_packs.json"
     if resource_assoc.is_file() and json.loads(resource_assoc.read_text()):
         raise RuntimeError("Expected no world resource pack associations")
