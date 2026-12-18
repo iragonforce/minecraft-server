@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { install } from "../packs/zeroteam-overlay/scripts/hud.js";
+import { textures } from "../packs/zeroteam-overlay/scripts/icons.js";
 
 const prefix = "ztp.durability_hud:";
 const slots = Object.fromEntries(["Mainhand", "Head", "Chest", "Legs", "Feet", "Offhand"].map(s => [s,s]));
@@ -48,11 +49,31 @@ test("personal hide survives reload and spawn; show reopens without a gear chang
   a.commands["dh:show"]({sourceEntity:p}); a.flush(); assert.notEqual(p.titles.at(-1),prefix);
   a.tick(105); assert.equal(p.titles.at(-1),prefix);
 });
-test("armor mappings and wings remain distinct with missing slots",()=>{
+function visibleRows(title) {
+  return title.slice(prefix.length).split("\n").map((line, row) => {
+    const match = /^§r§(\d)§([0-9a-f])§([0-9a-f])§r/.exec(line);
+    assert.ok(match);
+    assert.equal(+match[1], row);
+    const value = line.replace(/§[0-9a-fr]/g, "");
+    assert.match(value, /^\d+\/\d+$/);
+    return [Object.values(textures)[parseInt(match[2] + match[3], 16)], value];
+  });
+}
+test("native armor icons track material and compact empty rows without words",()=>{
   const p=new Player("a"), a=setup(p);
   p.gear={ Head:["iron_helmet",1], Chest:["diamond_chestplate",2], Legs:["iron_leggings",3], Feet:["golden_boots",4] };
-  a.tick(0); assert.deepEqual([...p.titles.at(-1).matchAll(/[\uf410-\uf416] §7\w+/g)].map(m=>m[0]),
-    ["\uf411 §7Helm","\uf412 §7Chest","\uf413 §7Legs","\uf414 §7Boots"]);
+  a.tick(0); assert.deepEqual(visibleRows(p.titles.at(-1)), [
+    ["iron_helmet","99/100"],["diamond_chestplate","98/100"],
+    ["iron_leggings","97/100"],["gold_boots","96/100"]]);
   delete p.gear.Head; p.gear.Chest=["elytra",2]; a.tick(5);
-  assert.match(p.titles.at(-1),/\uf416 §7Wings/); assert.match(p.titles.at(-1),/\uf414 §7Boots/);
+  assert.deepEqual(visibleRows(p.titles.at(-1)).map(row=>row[0]), ["elytra","iron_leggings","gold_boots"]);
+});
+test("all mapped held items select their native texture and show only numbers",()=>{
+  const p=new Player("a"), a=setup(p);
+  for (const [item,path] of Object.entries(textures)) {
+    p.gear.Mainhand=[item,88]; a.tick(5);
+    assert.deepEqual(visibleRows(p.titles.at(-1)), [[path,"12/100"]]);
+  }
+  p.gear={Mainhand:["diamond_sword",1],Offhand:["shield",40]}; a.tick(10);
+  assert.deepEqual(visibleRows(p.titles.at(-1)), [["diamond_sword","99/100"],["empty_armor_slot_shield","60/100"]]);
 });

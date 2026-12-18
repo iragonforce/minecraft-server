@@ -1,9 +1,20 @@
 // The ZeroTeam resource panel retains the last prefixed title, even after it fades.
+import { textures } from "./icons.js";
+
 const HIDDEN = "serega:durability_hidden";
 const IDLE = 100;
 const prefix = "ztp.durability_hud:";
 const rows = ["Mainhand", "Head", "Chest", "Legs", "Feet", "Offhand"];
-const labels = ["Held", "Helm", "Chest", "Legs", "Boots", "Off", "Wings"];
+const iconIds = new Map(Object.keys(textures).map((item, id) => [`minecraft:${item}`, id]));
+const fallback = ["iron_pickaxe", "iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "shield"];
+
+// Only formatting codes go over the title channel. Each visible row selects
+// one image; the numeric label never contains a name, texture path or glyph.
+function iconMarker(item, slot, row) {
+  const id = iconIds.get(item) ?? iconIds.get(`minecraft:${fallback[slot]}`);
+  const hex = id.toString(16).padStart(2, "0");
+  return `§r§${row}§${hex[0]}§${hex[1]}§r`;
+}
 
 function display(player, text) {
   player.onScreenDisplay.setTitle(prefix + text, {
@@ -22,9 +33,8 @@ export function equipment(player, slots) {
     const left = Math.max(0, d.maxDurability - d.damage);
     const ratio = left / d.maxDurability;
     const color = ratio <= 0.2 ? "§c" : ratio <= 0.5 ? "§e" : "§a";
-    const icon = slot === "Chest" && item.typeId === "minecraft:elytra" ? 6 : index;
-    const glyph = String.fromCharCode(0xf410 + icon);
-    lines.push(`§f${glyph} §7${labels[icon]} ${color}${left}§7/${d.maxDurability}`);
+    const marker = iconMarker(item.typeId, index, lines.length);
+    lines.push(`${marker}${color}${left}§7/${d.maxDurability}`);
     key.push(index, item.typeId, left, d.maxDurability);
   }
   return { key: key.join("|"), text: lines.join("\n") };

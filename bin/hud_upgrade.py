@@ -10,10 +10,16 @@ import shutil
 import socket
 import tempfile
 
-from PIL import Image, ImageDraw
 import zeroteam as z
 
-VERSION = [1, 1, 106]  # Local build of 1.1.6, distinct from the vendor release.
+VERSION = [1, 1, 107]  # Local build; force a client resource refresh.
+PREVIOUS = [1, 1, 106]
+OLD_BP, OLD_RP = (dict(pack, version=PREVIOUS) for pack in (z.BP, z.RP))
+# Canonical relative path -> SHA-256 table digests for the verified controls build.
+BASELINE = {
+    'behavior_packs': 'c53232d1a1db4915c9719c1fd58f3e93ee5f33b402c9858e2ed4c9cff55c1c0c',
+    'resource_packs': '06a998d1d7f430728c133d2d51834ce0a25fe78ed67991d310dcb51cf2ca9c32',
+}
 BP = dict(z.BP, version=VERSION)
 RP = dict(z.RP, version=VERSION)
 MARKER = '[DurabilityHudViewer] Controls registered: dh:hide dh:show'
@@ -22,51 +28,47 @@ PATHS = [p for p, _ in z.PACKS.values()]
 FILES = [z.ASSOC, z.RESOURCE]
 
 
-def icons(path):
-    # Original 16px slot silhouettes. A separate page avoids E5 font conflicts.
-    sheet = Image.new('RGBA', (256, 256))
-    for index in range(7):
-        cell = Image.new('RGBA', (16, 16))
-        pen = ImageDraw.Draw(cell)
-        color = '#a7eaff'
-        light = '#ffffff'
-        shade = '#438cbb'
-        if index == 0:  # pick
-            pen.line((2, 13, 11, 4), '#edb670', 3)
-            pen.polygon([(1, 3), (6, 1), (11, 2), (14, 6), (14, 11), (10, 6), (6, 4)], color)
-            pen.line((4, 2, 9, 2), light)
-        elif index == 1:  # open face helmet
-            pen.polygon([(1, 12), (1, 5), (4, 2), (11, 2), (14, 5), (14, 12),
-                         (11, 13), (11, 8), (4, 8), (4, 13)], color)
-            pen.line((4, 3, 10, 3), light)
-            pen.line((3, 7, 12, 7), shade)
-        elif index == 2:  # chestplate with neck and sleeves
-            pen.polygon([(0, 3), (4, 1), (6, 5), (9, 5), (11, 1), (15, 3), (15, 8),
-                         (12, 8), (12, 14), (3, 14), (3, 8), (0, 8)], color)
-            pen.line((3, 13, 12, 13), shade, 2)
-            pen.line((1, 4, 4, 3), light, 2)
-        elif index == 3:  # split leggings
-            pen.rectangle((2, 1, 13, 6), color)
-            for x in (2, 10):
-                pen.rectangle((x, 6, x + 3, 14), color)
-                pen.line((x, 13, x + 3, 13), shade)
-            pen.line((2, 3, 13, 3), shade, 2)
-            pen.rectangle((7, 2, 8, 4), '#ffde77')
-        elif index == 4:  # two boots, toes pointing outwards
-            for x, toe in [(3, 0), (9, 9)]:
-                pen.rectangle((x, 3, x + 3, 12), color)
-                pen.rectangle((toe, 9, toe + 6, 12), color)
-                pen.rectangle((toe, 12, toe + 6, 13), shade)
-                pen.line((x, 4, x + 3, 4), light)
-        elif index == 5:  # shield
-            pen.polygon([(2, 2), (13, 2), (13, 10), (8, 15), (2, 10)], '#e5a76d', light)
-            pen.line((7, 3, 7, 12), '#97653b', 2)
-        else:  # wings
-            for side in (0, 1):
-                pen.polygon([(15-x if side else x, y) for x, y in
-                             [(7, 2), (3, 4), (0, 14), (5, 11), (7, 6)]], '#be9eff', light)
-        sheet.paste(cell, (16 * index, 16))
-    sheet.save(path)
+def baseline(data, old):
+    for rel in PATHS:
+        path = data / rel
+        hashes = {key: hashlib.sha256((path / key).read_bytes()).hexdigest()
+                  for key in z.d['file_map'](path)}
+        if hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest() != BASELINE[rel.parent.name]:
+            raise RuntimeError('Expected exact installed 1.1.106 pair')
+        shutil.copytree(path, old / rel)
+
+
+def native_icons(path):
+    # Keep the working title capture and panel. Images resolve against the
+    # client's active item textures. Do not package any Minecraft art.
+    ui = z.read(path)
+    panel = ui['durability_hud_viewer_panel']
+    label = panel['controls'][0]['durability_text']
+    panel['size'] = ['100%c + 24px', '100%c + 10px']
+    label.update(offset=[19, 5], line_padding=5)
+    source = (SCRIPTS / 'icons.js').read_text()
+    textures = json.loads(source.split('export const textures = ', 1)[1].strip().removesuffix(';'))
+    if not 0 < len(textures) <= 256:
+        raise RuntimeError('Invalid icon table size')
+    # Row zero can hold anything. Later rows can only hold worn armor or a
+    # shield, with the row index reduced for every missing preceding item.
+    limits = {'helmet': 1, 'chestplate': 2, 'elytra': 2, 'leggings': 3, 'boots': 4, 'shield': 5}
+    for index, (item, texture) in enumerate(textures.items()):
+        hi, lo = f'{index:02x}'
+        for row in range(limits.get(item.split('_')[-1], 0) + 1):
+            tag = f'§r§{row}§{hi}§{lo}§r'
+            image = {
+                'type': 'image', 'texture': 'textures/items/' + texture,
+                'layer': 21, 'size': [12, 12], 'keep_ratio': True,
+                'anchor_from': 'top_left', 'anchor_to': 'top_left',
+                'offset': [4, 3 + row * 13],
+                'bindings': [{'binding_type': 'view',
+                              'source_control_name': 'durability_hud_data_control',
+                              'source_property_name': f"(not ((#preserved_text - '{tag}') = #preserved_text))",
+                              'target_property_name': '#visible'}],
+            }
+            panel['controls'].append({f'item_{row}_{index}': image})
+    path.write_text(json.dumps(ui, ensure_ascii=False, separators=(',', ':')) + '\n')
 
 
 def build(old, candidate):
@@ -79,11 +81,11 @@ def build(old, candidate):
             if 'uuid' in part:
                 part['version'] = VERSION
         manifest.write_text(json.dumps(data, indent=2) + '\n')
-    for name in ('main.js', 'hud.js'):
+    for name in ('main.js', 'hud.js', 'icons.js'):
         shutil.copyfile(SCRIPTS / name, candidate / PATHS[0] / 'scripts' / name)
     font = candidate / PATHS[1] / 'font'
     (font / 'glyph_E5.png').unlink()  # generated private candidate only
-    icons(font / 'glyph_F4.png')
+    native_icons(candidate / PATHS[1] / 'ui/hud_screen.json')
 
 
 def match(root, expected):
@@ -93,24 +95,26 @@ def match(root, expected):
 
 
 def lists(entries, resources):
-    if resources != [z.RP] or len(entries) != 3 or not all(
-            item in entries for item in (z.BP, z.d['NAV'], z.d['TELEMETRY'])):
-        raise RuntimeError('Expected only ZeroTeam 1.1.6, navigation and telemetry')
-    return [[BP if e == z.BP else e for e in entries], [RP]]
+    if resources != [OLD_RP] or len(entries) != 3 or not all(
+            item in entries for item in (OLD_BP, z.d['NAV'], z.d['TELEMETRY'])):
+        raise RuntimeError('Expected only ZeroTeam 1.1.106, navigation and telemetry')
+    return [[BP if e == OLD_BP else e for e in entries], [RP]]
 
 
 def stage_test(archive, data, entries, resources):
     with tempfile.TemporaryDirectory(dir=data.parent) as scratch:
-        old = Path(scratch)
-        z.extract(archive, old)
-        match(data, old)
-        # The verified pre-ZeroTeam world has the inspector; the live files are 1.1.6.
-        if not resources and z.d['DURABILITY'] in entries:
-            entries, resources = z.replace_inspector(entries), [z.RP]
+        old = Path(scratch) / 'old'
+        vendor = Path(scratch) / 'vendor'
+        z.extract(archive, vendor)
+        baseline(data, old)
+        # An offline snapshot just before the controls upgrade still names 1.1.6.
+        if resources == [z.RP] and z.BP in entries:
+            entries = [OLD_BP if e == z.BP else e for e in entries]
+            resources = [OLD_RP]
         desired = lists(entries, resources)
         for rel in PATHS:
             (data / rel).rename(old / rel.parent.name.replace('_packs', '_test_copy'))
-        build(old, data)
+        build(vendor, data)
         return desired
 
 
@@ -213,7 +217,7 @@ def deploy(old, candidate, apply):
             if not d['inspect'](z.LIVE)['State']['Running']:
                 since = datetime.now(timezone.utc).isoformat()
                 h['compose']('start', z.LIVE)
-                z.check_runtime(live, since, z.MARKER)
+                z.check_runtime(live, since, MARKER)
             match(z.DATA, old)
             lists(*map(z.read, FILES))
             print('PASS: original pair verified; no world restore')
@@ -232,7 +236,9 @@ if __name__ == '__main__':
           tempfile.TemporaryDirectory(dir=args.archive.absolute().parent) as temp):
         for handle in (lock, backup):
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        old, candidate = Path(temp) / 'vendor', Path(temp) / 'controls'
-        z.extract(args.archive, old)
-        build(old, candidate)
+        old, candidate = Path(temp) / 'old', Path(temp) / 'controls'
+        vendor = Path(temp) / 'vendor'
+        z.extract(args.archive, vendor)
+        baseline(z.DATA, old)
+        build(vendor, candidate)
         deploy(old, candidate, args.apply)
