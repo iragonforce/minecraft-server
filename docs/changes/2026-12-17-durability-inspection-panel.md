@@ -1,0 +1,9 @@
+# Durability 0.2.1 — private equipment panel
+
+After the rollback, the owner confirmed Actions & Stuff 1.13 worked again and requested durability information. Revision `b0725de4c597b4d3ef0684cadfd30e10287a741e` provides an on-demand native form instead of a resource HUD. While holding a tool, crouch briefly, stand, then crouch again quickly and stay crouched for about half a second. An ordinary held crouch does not open it. The panel shows current counts and percentages with one use left taking priority, flags recent observed repairs, and resamples on Refresh. No automatic overlay or chat output, resource pack, inventory write, or Compose change.
+
+- Verified: 18 Node regression tests and 17 Python tests passed. Tests include ranked gear, observed repair and wear, controller gesture state, and private refresh. Gitleaks and Git whitespace checks passed.
+- Verified: On Nexus, `bin/durability-test.py --run` verified a restored backup, initialized the native form and equipment API in Bedrock 1.26.70.3 with no published ports or networking, and completed a CraftControl snapshot without changing production state.
+- Verified: The production preflight and `bin/durability-deploy.py --apply` confirmed zero players and a fresh offline coordinated backup. Bedrock restarted at `2026-12-18T00:28:38Z` (December 17 in Toronto). The new pack matched its Git file hashes and was the only world behavior association added. There are no world resource pack associations, pack downloads remain optional, and Compose was unchanged. Bedrock, the LAN relay, and CraftControl were healthy; a fresh snapshot completed.
+
+Xbox still needs to verify the gesture opens the form and Actions & Stuff remains active. To roll back, restore the saved world behavior pack association during a guarded zero-player stop; leave world data and resource pack settings alone. The earlier paired HUD is not a supported alternative on this world.
