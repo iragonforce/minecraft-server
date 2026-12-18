@@ -121,8 +121,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backup-id", required=True)
     parser.add_argument("--zeroteam", type=Path, help="Test the pinned ZeroTeam archive instead of the inspector")
+    parser.add_argument("--controls", action="store_true", help="Test the HUD controls upgrade with --zeroteam")
     parser.add_argument("--run", action="store_true", help="Actually start an isolated test")
     args = parser.parse_args()
+    if args.controls and not args.zeroteam:
+        parser.error("--controls requires --zeroteam")
     if not re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z", args.backup_id):
         parser.error("Invalid backup ID")
     before = inspect(LIVE)
@@ -212,9 +215,15 @@ def main():
     if not matches:
         entries.append({"pack_id": header["uuid"], "version": header["version"]})
     resource_assoc = world / "world_resource_packs.json"
-    if resource_assoc.is_file() and json.loads(resource_assoc.read_text()):
+    if not args.controls and resource_assoc.is_file() and json.loads(resource_assoc.read_text()):
         raise RuntimeError("Expected no world resource pack associations")
-    if args.zeroteam:
+    if args.controls:
+        import hud_upgrade
+        resources = json.loads(resource_assoc.read_text()) if resource_assoc.exists() else []
+        entries, resources = hud_upgrade.stage_test(args.zeroteam, data, entries, resources)
+        resource_assoc.write_text(json.dumps(resources, indent=2) + "\n")
+        marker = hud_upgrade.MARKER
+    elif args.zeroteam:
         import zeroteam
         zeroteam.extract(args.zeroteam, data)
         entries = zeroteam.replace_inspector(entries)
@@ -295,7 +304,7 @@ def main():
         log, _ = wait_event(name, "snapshot.finished", count, 45)
         print("PASS: Requested snapshot received")
         if any(marker in log for marker in ("[VANILLA_PLUS_NAV] navigation event failed", "[VANILLA_PLUS_NAV] waypoint input failed", "[VANILLA_PLUS_DURABILITY] durability monitor failed")) or any(
-            re.search(r"\[(?:Scripting|Script)\].*\[error\]", line, re.IGNORECASE)
+            re.search(r"(?:ERROR\] \[Scripting\]|\[(?:Scripting|Script)\].*\[error\])", line, re.IGNORECASE)
             for line in log.splitlines()
         ):
             raise RuntimeError("Script error detected in isolated runtime")
