@@ -1,0 +1,14 @@
+.TH DURABILITY-CLIENT-HUD-DEPLOY 8 "December 2026" "Serega Craft"
+.SH NAME
+ durability-client-hud-deploy \- install the paired durability HUD on Nexus
+.SH SYNOPSIS
+.B python3 bin/durability-client-hud-deploy.py
+.B --compose-source
+.I path
+.RB [ --apply ]
+.SH DESCRIPTION
+The default read-only preflight verifies the original behavior pack, the tested paired packs, the canonical Ops Compose candidate, and that no players are online.
+.B --apply
+requires root on Nexus, takes the shared deployment lock, checks for zero players again, and verifies a fresh coordinated offline backup before changing the pack files, world associations and required-resource policy. It recreates only Bedrock with its existing pinned image and requests a fresh CraftControl snapshot. On failure the installer attempts targeted rollback without restoring world data or stopping a running server with connected players.
+.SH DEPENDENCIES
+Python 3, Docker Compose, GNU coreutils, systemd, the existing CraftControl integration and the Git-pinned Ops Compose source.
