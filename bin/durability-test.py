@@ -120,6 +120,7 @@ def wait_event(name, event_type, previous=0, seconds=120):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backup-id", required=True)
+    parser.add_argument("--zeroteam", type=Path, help="Test the pinned ZeroTeam archive instead of the inspector")
     parser.add_argument("--run", action="store_true", help="Actually start an isolated test")
     args = parser.parse_args()
     if not re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z", args.backup_id):
@@ -210,29 +211,37 @@ def main():
     entries = [{**item, "version": header["version"]} if item["pack_id"] == header["uuid"] else item for item in entries]
     if not matches:
         entries.append({"pack_id": header["uuid"], "version": header["version"]})
-    durability = Path(__file__).resolve().parents[1] / "packs/vanilla-plus-durability"
-    dur_manifest = json.loads((durability / "manifest.json").read_text())
-    dur_header = dur_manifest["header"]
-    if dur_header["uuid"] != "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11" or dur_header["version"] != [0, 2, 1]:
-        raise RuntimeError("Unexpected durability pack identity")
-    if {entry.get("module_name"): entry["version"] for entry in dur_manifest["dependencies"]} != {
-        "@minecraft/server": "2.0.0", "@minecraft/server-ui": "2.0.0"
-    }:
-        raise RuntimeError("Unexpected durability API dependency")
-    dur_target = data / "behavior_packs/vanilla-plus-durability"
-    if any(item["pack_id"] == dur_header["uuid"] for item in entries):
-        raise RuntimeError("Durability pack already associated in backup")
-    if dur_target.exists():
-        if dur_target.is_symlink() or json.loads((dur_target / "manifest.json").read_text())["header"] != {
-            **dur_header, "description": "Read-only durability for the paired Serega Craft HUD", "version": [0, 2, 0]
-        }:
-            raise RuntimeError("Unexpected inactive durability pack in isolated copy")
-        shutil.rmtree(dur_target)
     resource_assoc = world / "world_resource_packs.json"
     if resource_assoc.is_file() and json.loads(resource_assoc.read_text()):
         raise RuntimeError("Expected no world resource pack associations")
-    shutil.copytree(durability, dur_target)
-    entries.append({"pack_id": dur_header["uuid"], "version": dur_header["version"]})
+    if args.zeroteam:
+        import zeroteam
+        zeroteam.extract(args.zeroteam, data)
+        entries = zeroteam.replace_inspector(entries)
+        resource_assoc.write_text(json.dumps([zeroteam.RP], indent=2) + "\n")
+        marker = zeroteam.MARKER
+    else:
+        durability = Path(__file__).resolve().parents[1] / "packs/vanilla-plus-durability"
+        dur_manifest = json.loads((durability / "manifest.json").read_text())
+        dur_header = dur_manifest["header"]
+        if dur_header["uuid"] != "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11" or dur_header["version"] != [0, 2, 1]:
+            raise RuntimeError("Unexpected durability pack identity")
+        if {entry.get("module_name"): entry["version"] for entry in dur_manifest["dependencies"]} != {
+            "@minecraft/server": "2.0.0", "@minecraft/server-ui": "2.0.0"
+        }:
+            raise RuntimeError("Unexpected durability API dependency")
+        dur_target = data / "behavior_packs/vanilla-plus-durability"
+        if any(item["pack_id"] == dur_header["uuid"] for item in entries):
+            raise RuntimeError("Durability pack already associated in backup")
+        if dur_target.exists():
+            if dur_target.is_symlink() or json.loads((dur_target / "manifest.json").read_text())["header"] != {
+                **dur_header, "description": "Read-only durability for the paired Serega Craft HUD", "version": [0, 2, 0]
+            }:
+                raise RuntimeError("Unexpected inactive durability pack in isolated copy")
+            shutil.rmtree(dur_target)
+        shutil.copytree(durability, dur_target)
+        entries.append({"pack_id": dur_header["uuid"], "version": dur_header["version"]})
+        marker = "[VANILLA_PLUS_DURABILITY] ready 0.2.1"
     association.write_text(json.dumps(entries, indent=2) + "\n")
     # Never copy production settings, credentials, allowlists or operator files.
     (data / "server.properties").write_text(isolated_properties())
@@ -267,7 +276,7 @@ def main():
             log = result.stdout
         print("PASS: Vanilla+ navigation loaded alongside telemetry")
         deadline = time.monotonic() + 45
-        while "[VANILLA_PLUS_DURABILITY] ready 0.2.1" not in log:
+        while marker not in log:
             if time.monotonic() >= deadline or not inspect(name)["State"]["Running"]:
                 raise RuntimeError("Durability API probe/startup not confirmed")
             time.sleep(1)
@@ -276,7 +285,7 @@ def main():
             if result.returncode != 0:
                 raise RuntimeError("Cannot read isolated Bedrock logs")
             log = result.stdout
-        print("PASS: Durability loaded; item durability, equipment enum and native form API probes passed")
+        print("PASS: Durability startup: " + marker)
 
         count = sum(e.get("type") == "snapshot.finished" for e in read_events(log))
         cmd("docker", "exec", name, "sh", "-c",
