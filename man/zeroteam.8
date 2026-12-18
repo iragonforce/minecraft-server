@@ -7,7 +7,7 @@ zeroteam \- replace the Serega Craft durability inspector with an optional HUD
 .B python3 bin/zeroteam.py ARCHIVE
 .RB [ --apply ]
 .SH DESCRIPTION
-Use the separately obtained CurseForge project 1685769 file 10346665 in a private staging directory. Only this pinned input is supported. The behavior script defaults to exact values and omits player details from diagnostics. The client resource is unchanged.
+Use the separately obtained CurseForge project 1685769 file 10346665 in a private staging directory. Only this pinned input is supported. The behavior script defaults to exact values and omits player details from diagnostics. The unsupported CustomForm settings menu and commands are disabled. The client resource is unchanged.
 .PP
 Run the isolated test first. The second command checks the live 0.2.1 inspector, server identity, player count and world associations. Without --apply it does not restart the service. Applying stops the empty server, verifies a fresh backup, replaces only the inspector association and adds the optional resource. It checks startup and requests a telemetry snapshot. Client rendering needs an Xbox check.
 .SH REQUIREMENTS

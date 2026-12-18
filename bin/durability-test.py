@@ -277,6 +277,8 @@ def main():
         print("PASS: Vanilla+ navigation loaded alongside telemetry")
         deadline = time.monotonic() + 45
         while marker not in log:
+            if 'ERROR] [Scripting]' in log:
+                raise RuntimeError('Script startup failed; inspect the private runtime log')
             if time.monotonic() >= deadline or not inspect(name)["State"]["Running"]:
                 raise RuntimeError("Durability API probe/startup not confirmed")
             time.sleep(1)

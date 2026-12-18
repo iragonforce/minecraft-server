@@ -58,7 +58,13 @@ def extract(archive, root):
                           lambda m: 'console.warn("[DurabilityHudViewer] ' + m[1].removesuffix('for ').strip() + '")', text)
     if count != 5 or '.name}' in text or text.count('exactValues:!1') != 1:
         raise RuntimeError('Unexpected logging or settings layout')
-    script.write_text(text.replace('exactValues:!1', 'exactValues:!0'))
+    # The pinned dedicated server cannot import CustomForm. Omit only the
+    # operator settings UI, its command and registration, retaining w() reads.
+    text = text[:text.index('import{CustomForm')] + text[text.index('var L="ztp:'):]
+    text = text[:text.index('function re(e)')] + text[text.index('var ce=5,'):]
+    if text.count(';U();') != 1 or 'server-ui' in text:
+        raise RuntimeError('Unexpected menu registration')
+    script.write_text(text.replace(';U();',';').replace('exactValues:!1', 'exactValues:!0'))
     for path, entry in PACKS.values():
         header = read(root / path / 'manifest.json')['header']
         if (header['uuid'],header['version']) != (entry['pack_id'],entry['version']):
@@ -94,7 +100,7 @@ def check_runtime(before, since, marker):
     log = d['wait_for'](since,lambda s: d['event_count'](s,'snapshot.finished') > count,'fresh telemetry snapshot')
     if not h['h']['healthy'](d['inspect'](d['MANAGER'])):
         raise RuntimeError('Manager unhealthy')
-    if re.search(r'\[(Scripting|Script)\].*\[error\]',log,re.I):
+    if re.search(r'(?:ERROR\] \[Scripting\]|\[(Scripting|Script)\].*\[error\])',log,re.I):
         raise RuntimeError('Script error detected during startup')
     if marker == MARKER and ('[VANILLA_PLUS_DURABILITY] ready' in log or '[DurabilityHudViewer] Could not update' in log):
         raise RuntimeError('Conflicting or failing durability monitor')
