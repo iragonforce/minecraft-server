@@ -13,4 +13,11 @@ Published source `18195db80e4cfedabacae4f6a39834757e2186c7` replaces chat with a
 
 The owner explicitly requested deploying to Serega Craft. The guarded installer at `38e1dfb461df9f145249a66ee9f7aeb2f88d81d1` confirmed zero players, verified a fresh offline backup, installed the two tested packs and recreated only Bedrock with the existing image. Recreated at `2026-12-18T00:10:36Z` (December 17 in Toronto). Only the durability behavior association was replaced and one matching resource association was added. Compose changed only `TEXTUREPACK_REQUIRED` to `true` (Ops Compose source `dc3a7a9dd13ca8c10e153749910c91835d52b35e`). Docker inspect and generated `server.properties` agreed. Bedrock and CraftControl were healthy; a fresh telemetry snapshot completed and the LAN relay remained active. The protected recovery set contains the old behavior pack, association, Compose, and server settings; targeted rollback does not restore world data.
 
-Xbox acceptance is still pending: rejoin Serega Craft, accept the resource pack if prompted, and check the position of the count above a multiline enchantment tooltip and the wear/repair readout at lower right. Confirm one-use priority and restoration of persistent warnings after a normal wear preview. No Xbox rendering or achievements claim is made from server-side checks.
+## Xbox result and rollback
+
+Xbox acceptance failed: the owner reported that neither the durability HUD nor their Actions & Stuff 1.13 pack worked after deployment. This does not isolate whether the required resource policy, resource stack, bindings, or another client issue caused the conflict. Bedrock had reported durability startup without a scripting error.
+
+- Verified: After the owner disconnected, Nexus confirmed zero players, verified a fresh coordinated offline backup, and restored the original Compose digest. Bedrock restarted at `2026-12-18T00:19:07Z` (December 17 in Toronto) with `texturepack-required=false` and no world resource associations. No world data was reverted.
+- Verified: Only navigation and CraftControl telemetry remain in the world behavior associations. Both durability packs were left unassociated; the older chat-based durability version was not re-enabled. Bedrock and CraftControl were healthy, the LAN relay was active, and a fresh telemetry snapshot completed.
+
+Actions & Stuff recovery still requires an Xbox rejoin. Test any future HUD with the owner's existing client pack on a separate world before making it mandatory in production.
