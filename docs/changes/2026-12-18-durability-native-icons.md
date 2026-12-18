@@ -1,0 +1,9 @@
+# Serega Craft — native durability item icons
+
+Local 1.1.107, source `7e418f21189f6d4bddd1f201176114623e9816dc` on `feat/zeroteam-durability-20261218`. Keep the optional panel and controls; replace drawn glyphs and slot labels with item texture references and the colored remaining/max value. No Minecraft textures are bundled. The shield uses the native offhand slot symbol, not the entity UV sheet.
+
+- Verified: compared all 84 paths in `packs/zeroteam-overlay/scripts/icons.js` with `Mojang/bedrock-samples` tag `v1.26.70.3`, `resource_pack/textures/item_texture.json`. Checked generated panel marker uniqueness, paths and absence of font PNGs. Four tests passed in `node --test tests/zeroteam.test.mjs`, including material changes, compact positions, numeric-only output, auto-hide and personal preferences.
+- Verified: `bin/durability-test.py --controls --zeroteam ARCHIVE --backup-id ID --run` on Nexus restored a backup without networking or published ports. Commands, navigation and a requested snapshot succeeded; production start time and health were unchanged during the test.
+- Verified: `bin/hud_upgrade.py ARCHIVE --apply` checked zero players, verified an offline coordinated backup and preserved both 1.1.106 packs and association lists. Live 1.1.107 lists matched staging, the UI matched the isolated copy byte for byte, both services were healthy, a fresh snapshot finished, and no scripting errors were detected. Optional packs, Hard survival, cheats off, online authentication and allowlist were unchanged.
+
+Inspect or reverse with `man/hud_upgrade.8`; recover only packs and associations, not world progress. Pending Xbox acceptance: accept the refreshed resource, run `/dh:show`, compare equipped items and check alignment with Actions & Stuff. Client resource order can affect appearance; server checks do not test rendering.
