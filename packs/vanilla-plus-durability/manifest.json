@@ -2,12 +2,12 @@
   "format_version": 2,
   "header": {
     "name": "Serega Craft Vanilla+ Durability",
-    "description": "Read-only durability for the paired Serega Craft HUD",
+    "description": "Read-only durability in a private equipment panel",
     "uuid": "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11",
     "version": [
       0,
       2,
-      0
+      1
     ],
     "min_engine_version": [
       1,
@@ -22,7 +22,7 @@
       "version": [
         0,
         2,
-        0
+        1
       ]
     },
     {
@@ -32,15 +32,15 @@
       "version": [
         0,
         2,
-        0
+        1
       ],
       "entry": "scripts/main.js"
     }
   ],
   "dependencies": [
     {
-      "uuid": "2aa38625-b5a7-4394-879d-f2a0873d9d8c",
-      "version": [0, 2, 0]
+      "module_name": "@minecraft/server-ui",
+      "version": "2.0.0"
     },
     {
       "module_name": "@minecraft/server",

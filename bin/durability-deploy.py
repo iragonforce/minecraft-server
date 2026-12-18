@@ -21,11 +21,16 @@ DATA, WORLD, ASSOC, PROPS, TARGET = (h[k] for k in ("DATA", "WORLD", "ASSOC", "P
 PACK = DATA / "behavior_packs/vanilla-plus-durability"
 SOURCE = Path(__file__).resolve().parents[1] / "packs/vanilla-plus-durability"
 NAV = {"pack_id": "9d725eda-a68c-4db9-8199-350449855ee7", "version": [0, 2, 0]}
-DURABILITY = {"pack_id": "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11", "version": [0, 1, 0]}
+DURABILITY = {"pack_id": "b1bd8e30-3c75-4f9c-aeba-a10c64a77c11", "version": [0, 2, 1]}
+OLD_BLOBS = {"manifest.json": "5246c407d8f57e6cb2e0860ebb84d03fb944e2e6",
+             "scripts/main.js": "5ae7b5fe0d3a6fc64de8866b832762b7c9bf124e",
+             "scripts/durability.js": "043d64d037203e0a6fc5641dd1a9701453809827"}
+file_map = runpy.run_path(str(Path(__file__).with_name("durability-hud-deploy.py")))["file_map"]
 TELEMETRY = {"pack_id": "8c916948-76c6-4aa5-91e0-97671dfd3830", "version": [0, 6, 0]}
 COMPOSE_SHA = "a6b10d2dd2631e6cfa52949e0b3dde46edd06d1e5a4c558f3bf6a073f0e8c5c1"
 REQUIRED = {"level-name": "Serega Craft", "gamemode": "survival",
             "difficulty": "hard", "allow-cheats": "false", "online-mode": "true",
+            "allow-list": "true", "texturepack-required": "false",
             "content-log-console-output-enabled": "true"}
 
 
@@ -42,6 +47,9 @@ def require_config():
     for key, value in REQUIRED.items():
         if h["properties"](PROPS).get(key) != value:
             raise RuntimeError(f"Unexpected Bedrock property: {key}")
+    resource = WORLD / "world_resource_packs.json"
+    if resource.is_symlink() or (resource.is_file() and json.loads(resource.read_text())):
+        raise RuntimeError("Unexpected world resource pack association")
 
 
 def associations():
@@ -57,7 +65,9 @@ def verify_source():
     manifest = json.loads((SOURCE / "manifest.json").read_text())
     if manifest["header"]["uuid"] != DURABILITY["pack_id"] or manifest["header"]["version"] != DURABILITY["version"]:
         raise RuntimeError("Wrong durability pack version")
-    if {"module_name": "@minecraft/server", "version": "2.0.0"} not in manifest["dependencies"]:
+    if {entry.get("module_name"): entry["version"] for entry in manifest["dependencies"]} != {
+        "@minecraft/server": "2.0.0", "@minecraft/server-ui": "2.0.0"
+    }:
         raise RuntimeError("Wrong Script API dependency")
     if {str(p.relative_to(SOURCE)) for p in SOURCE.rglob("*") if p.is_file()} != {
         "manifest.json", "scripts/main.js", "scripts/durability.js"
@@ -93,12 +103,12 @@ def verify_start(live, since):
         raise RuntimeError("Unexpected container or image replacement")
     require_config()
     log = wait_for(since, lambda s: "[VANILLA_PLUS_NAV] ready 0.2.0" in s
-                   and "[VANILLA_PLUS_DURABILITY] ready 0.1.0" in s
+                   and "[VANILLA_PLUS_DURABILITY] ready 0.2.1" in s
                    and event_count(s, "telemetry.started") > 0, "all three pack startups")
     count = event_count(log, "snapshot.finished")
     cmd("docker", "exec", LIVE, "send-command", "scriptevent", "bedrock_telemetry:sync", "full")
     log = wait_for(since, lambda s: event_count(s, "snapshot.finished") > count, "fresh telemetry snapshot")
-    if any(marker in log for marker in ("[VANILLA_PLUS_NAV] navigation event failed", "[VANILLA_PLUS_NAV] waypoint input failed", "[VANILLA_PLUS_NAV] waypoint menu failed", "[VANILLA_PLUS_DURABILITY] durability monitor failed")):
+    if any(marker in log for marker in ("[VANILLA_PLUS_NAV] navigation event failed", "[VANILLA_PLUS_NAV] waypoint input failed", "[VANILLA_PLUS_DURABILITY] durability panel failed")):
         raise RuntimeError("Behavior pack runtime reported an error")
     status = json.loads(cmd("docker", "exec", MANAGER, "craftcontrol", "telemetry", "status"))["status"]
     if not status["installed"] or not status["enabled"]:
@@ -129,8 +139,8 @@ def deploy(apply):
     for p in (DATA, WORLD, ASSOC, PROPS, TARGET, PACK.parent, PACK):
         if p.is_symlink():
             raise RuntimeError(f"Unexpected symlink: {p}")
-    if PACK.exists() or not (WORLD / "db").is_dir():
-        raise RuntimeError("Existing durability directory or missing world")
+    if not (WORLD / "db").is_dir() or (PACK.exists() and file_map(PACK) != OLD_BLOBS):
+        raise RuntimeError("Unexpected inactive durability pack or missing world")
     require_config()
     verify_source()
     associations()
@@ -145,7 +155,7 @@ def deploy(apply):
     base.mkdir(parents=True, exist_ok=True)
     recovery = Path(tempfile.mkdtemp(prefix="durability-", dir=base))
     print(f"Recovery directory: {recovery}", flush=True)
-    stop_attempted = pack_added = association_changed = False
+    stop_attempted = pack_added = association_changed = old_removed = False
     desired = None
     try:
         require_idle()
@@ -171,7 +181,14 @@ def deploy(apply):
                 os.chown(p, 568, 568)
                 p.chmod(0o755 if p.is_dir() else 0o644)
             if PACK.exists():
-                raise RuntimeError("Durability pack appeared during deployment")
+                if file_map(PACK) != OLD_BLOBS:
+                    raise RuntimeError("Inactive durability pack changed during deployment")
+                old = recovery / "inactive-pack-0.2.0"
+                cmd("cp", "-a", "--", str(PACK), str(old))
+                if file_map(old) != OLD_BLOBS:
+                    raise RuntimeError("Inactive pack recovery verification failed")
+                os.rename(PACK, Path(tmp) / "inactive")
+                old_removed = True
             os.rename(staged, PACK)
         pack_added = True
         for path in SOURCE.rglob("*"):
@@ -188,11 +205,12 @@ def deploy(apply):
             raise RuntimeError("Unexpected world pack association after startup")
         print("PASS: Durability API probe, navigation and telemetry startup; fresh snapshot received")
         print("PASS: Existing Compose, image, Hard survival, disabled cheats and authentication preserved")
-        print("PENDING: In-game durability display, warnings and controller acceptance")
+        print("PENDING: Xbox native durability panel and controller gesture")
     except BaseException:
         if stop_attempted:
             print("FAIL: Restoring only durability changes", flush=True)
             if inspect(LIVE)["State"]["Running"] and (pack_added or association_changed):
+                h["require_empty"]()
                 h["compose"]("stop", "-t", "60", LIVE)
                 h["require_clean_stop"](inspect(LIVE), live["Id"])
             if association_changed:
@@ -201,6 +219,11 @@ def deploy(apply):
                 h["atomic_restore"](recovery / ASSOC.name, ASSOC)
             if pack_added:
                 shutil.move(str(PACK), str(recovery / "failed-pack"))
+            if old_removed:
+                with tempfile.TemporaryDirectory(prefix=".durability-restore-", dir=PACK.parent) as tmp:
+                    previous = Path(tmp) / "pack"
+                    cmd("cp", "-a", "--", str(old), str(previous))
+                    os.rename(previous, PACK)
             if not inspect(LIVE)["State"]["Running"]:
                 h["compose"]("start", LIVE)
             h["wait_healthy"]()
