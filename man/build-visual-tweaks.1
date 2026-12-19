@@ -1,0 +1,9 @@
+.TH BUILD-VISUAL-TWEAKS 1 "2026-12-19"
+.SH NAME
+build-visual-tweaks \- build independently testable Bedrock resource packs
+.SH SYNOPSIS
+.B python3 bin/build-visual-tweaks.py SOURCE OUTPUT_DIRECTORY
+.SH DESCRIPTION
+Requires Python 3.10 or newer. Export Bedrock Tweaks with Borderless Glass, Clean Glass, Directional Hoppers, Directional Observers, Sticky Piston Sides, Fully Aged Crop Marker, Fully Aged Amethyst Cluster Marker, and Lower Shield. This tool checks the export payload against a pinned digest, replaces both plain glass tiles with transparent ones, and separates the shield animations from the block pack. Both outputs retain the upstream credits. No input assets are stored in Git. Use an existing output directory without the two output files.
+.SH ACCEPTANCE
+Use a disposable Bedrock world with the same Actions & Stuff release and graphics mode. Establish the baseline, add Block Tweaks, then add Lower Shield separately. Check glass and panes, vertical and side-facing hoppers, both observer power states, mature crops and amethyst, and shield idle/block poses in both hands. Remove a pack that fails. Do not infer Xbox rendering from archive or server checks. A fully invisible pane can be hard to notice in gameplay.
