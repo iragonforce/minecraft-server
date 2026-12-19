@@ -12,13 +12,13 @@ import tempfile
 
 import zeroteam as z
 
-VERSION = [1, 1, 108]  # Local build; force a client resource refresh.
-PREVIOUS = [1, 1, 107]
+VERSION = [1, 1, 109]  # Local build; force a client resource refresh.
+PREVIOUS = [1, 1, 108]
 OLD_BP, OLD_RP = (dict(pack, version=PREVIOUS) for pack in (z.BP, z.RP))
 # Canonical relative path -> SHA-256 table digests for the native icon build.
 BASELINE = {
-    'behavior_packs': '1119dd1dbafadff74a827c1c66776b8fb3c6304f6d18e90c4d5c4a96b0b44ceb',
-    'resource_packs': 'd043c3924c43404d7327fbaaf4067b0e265bd8ad1225a675693911cb37e2ff15',
+    'behavior_packs': '23f7a3ace42dcb916ea3e46c82f57f7d6a73008fe12a978b42959dd963422d33',
+    'resource_packs': 'c8cc745450ceee63db9e6327278cd1346247fb88d2330d7e78750ed71d379345',
 }
 BP = dict(z.BP, version=VERSION)
 RP = dict(z.RP, version=VERSION)
@@ -34,7 +34,7 @@ def baseline(data, old):
         hashes = {key: hashlib.sha256((path / key).read_bytes()).hexdigest()
                   for key in z.d['file_map'](path)}
         if hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest() != BASELINE[rel.parent.name]:
-            raise RuntimeError('Expected exact installed 1.1.107 pair')
+            raise RuntimeError('Expected exact installed 1.1.108 pair')
         shutil.copytree(path, old / rel)
 
 
@@ -44,11 +44,13 @@ def native_icons(path):
     ui = z.read(path)
     panel = ui['durability_hud_viewer_panel']
     label = panel['controls'][0]['durability_text']
-    # Keep the left anchor. Match the icon pitch to the compact multiline label:
-    # the previous 13-unit icon step drifted above its 15-unit numeric rows.
-    panel['size'] = ['100%c + 18px', '100%c + 8px']
-    label.update(offset=[14, 4], font_scale_factor=0.75, line_padding=4)
-    row_pitch = 11
+    # Do not size a painted background from the entire set of conditional
+    # images. Keep the accepted screen position, but draw only the active rows.
+    panel.pop('texture')
+    panel.pop('alpha')
+    panel.update(type='panel', size=[68, 68], offset=[8, -95])
+    label.update(offset=[14, 4], font_scale_factor=0.75, line_padding=4, shadow=True)
+    row_pitch = 10.5
     source = (SCRIPTS / 'icons.js').read_text()
     textures = json.loads(source.split('export const textures = ', 1)[1].strip().removesuffix(';'))
     if not 0 < len(textures) <= 256:
@@ -64,7 +66,7 @@ def native_icons(path):
                 'type': 'image', 'texture': 'textures/items/' + texture,
                 'layer': 21, 'size': [9, 9], 'keep_ratio': True,
                 'anchor_from': 'top_left', 'anchor_to': 'top_left',
-                'offset': [3, 5 + row * row_pitch],
+                'offset': [3, 4 + row * row_pitch],
                 'bindings': [{'binding_type': 'view',
                               'source_control_name': 'durability_hud_data_control',
                               'source_property_name': f"(not ((#preserved_text - '{tag}') = #preserved_text))",
@@ -100,7 +102,7 @@ def match(root, expected):
 def lists(entries, resources):
     if resources != [OLD_RP] or len(entries) != 3 or not all(
             item in entries for item in (OLD_BP, z.d['NAV'], z.d['TELEMETRY'])):
-        raise RuntimeError('Expected only ZeroTeam 1.1.107, navigation and telemetry')
+        raise RuntimeError('Expected only ZeroTeam 1.1.108, navigation and telemetry')
     return [[BP if e == OLD_BP else e for e in entries], [RP]]
 
 
@@ -110,9 +112,9 @@ def stage_test(archive, data, entries, resources):
         vendor = Path(scratch) / 'vendor'
         z.extract(archive, vendor)
         baseline(data, old)
-        # The pre-native-icon snapshot still names the preceding controls build.
-        controls = dict(z.BP, version=[1, 1, 106])
-        if resources == [dict(z.RP, version=[1, 1, 106])] and controls in entries:
+        # The pre-compact snapshot still names the preceding native icon build.
+        controls = dict(z.BP, version=[1, 1, 107])
+        if resources == [dict(z.RP, version=[1, 1, 107])] and controls in entries:
             entries = [OLD_BP if e == controls else e for e in entries]
             resources = [OLD_RP]
         desired = lists(entries, resources)
