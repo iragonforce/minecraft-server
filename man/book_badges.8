@@ -1,0 +1,12 @@
+.TH BOOK_BADGES 8 "2026-12-20"
+.SH NAME
+book_badges \- generate an optional chest-only enchanted-book overlay
+.SH SYNOPSIS
+.B python3 bin/book_badges.py NEW_RESOURCE_DIRECTORY
+.br
+.B python3 bin/deploy-visual-tweaks.py --books
+.RB [ --apply ]
+.SH DESCRIPTION
+Requires Python 3.11 or later. Deployment uses Nexus root and the services and safeguards in deploy-visual-tweaks(8). From an accepted HUD, pane and shield stack, first run durability-test.py --backup-id ID --books --run. Use an accepted-stack backup or the known pre-pane backup. The builder produces a manifest, a UI definition list and one chest namespace patch. The native renderer is retained and 42 texture references are selected by English or Russian tooltip text; an unrecognized or renamed book may have no badge. Multiple recognized enchants use a fixed priority. No behaviors, translations or Minecraft textures are distributed in the resource pack.
+.SH ACCEPTANCE AND RECOVERY
+Use single and double chest slots with regular items, different single-enchantment books and a multi-enchantment book. Check controller navigation and item moves with Actions & Stuff active. If bad, restore the saved resource association list as described in deploy-visual-tweaks(8), leaving the world and previous packs intact.

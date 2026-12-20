@@ -125,6 +125,7 @@ def main():
     parser.add_argument("--controls", action="store_true", help="Test the HUD controls upgrade with --zeroteam")
     parser.add_argument("--visuals", type=Path, help="Test the resource overlays on the accepted HUD")
     parser.add_argument("--native-panes", action="store_true", help="Test the pane restoration on the visual stack")
+    parser.add_argument("--books", action="store_true", help="Test book badges on the installed pane and shield stack")
     parser.add_argument("--run", action="store_true", help="Actually start an isolated test")
     args = parser.parse_args()
     if args.controls and not args.zeroteam:
@@ -133,6 +134,8 @@ def main():
         parser.error("--visuals uses the installed HUD instead of --zeroteam")
     if args.native_panes and not args.visuals:
         parser.error("--native-panes requires --visuals")
+    if args.books and (args.visuals or args.zeroteam):
+        parser.error("--books tests the installed visual stack")
     if not re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z", args.backup_id):
         parser.error("Invalid backup ID")
     before = inspect(LIVE)
@@ -222,9 +225,21 @@ def main():
     if not matches:
         entries.append({"pack_id": header["uuid"], "version": header["version"]})
     resource_assoc = world / "world_resource_packs.json"
-    if not (args.controls or args.visuals) and resource_assoc.is_file() and json.loads(resource_assoc.read_text()):
+    if not (args.controls or args.visuals or args.books) and resource_assoc.is_file() and json.loads(resource_assoc.read_text()):
         raise RuntimeError("Expected no world resource pack associations")
-    if args.visuals:
+    if args.books:
+        import hud_upgrade as hud
+        import book_badges
+        panes = runpy.run_path(str(Path(__file__).with_name("restore-glass-panes.py")))
+        resources = json.loads(resource_assoc.read_text())
+        if resources == [hud.RP, panes["BLOCK"], panes["SHIELD"]]:
+            resources[1] = panes["UPDATED"]  # pre-pane backup; live packs were copied above
+        if resources != [hud.RP, panes["UPDATED"], panes["SHIELD"]] or hud.BP not in entries:
+            raise RuntimeError("Expected the HUD, native-pane and shield stack")
+        resources.append(book_badges.build(data / "resource_packs" / book_badges.NAME))
+        resource_assoc.write_text(json.dumps(resources, indent=2) + "\n")
+        marker = hud.MARKER
+    elif args.visuals:
         import hud_upgrade as hud
         resources = json.loads(resource_assoc.read_text())
         previous_bp = dict(hud.BP, version=hud.PREVIOUS)

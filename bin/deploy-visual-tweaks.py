@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import socket
 import tempfile
@@ -61,10 +62,17 @@ def retain(backup, recovery):
         with (copy / name).open('rb') as stream:
             if hashlib.file_digest(stream, 'sha256').hexdigest() != result['files'][name]['sha256']:
                 raise RuntimeError('Retained backup hash mismatch')
-    print('PASS: copied and hash-verified HUD-only checkpoint outside scheduled pruning', flush=True)
+    print('PASS: copied and hash-verified pre-change checkpoint outside scheduled pruning', flush=True)
 
 
-def deploy(source, apply):
+def deploy(source, apply, books=False):
+    names = [name for name, _, _ in PACKS]
+    baseline = [hud.RP]
+    if books:
+        import book_badges
+        panes = runpy.run_path(str(Path(__file__).with_name('restore-glass-panes.py')))
+        baseline += [panes['UPDATED'], panes['SHIELD']]
+        names = [book_badges.NAME]
     live = d['inspect'](z.LIVE)
     if (not h['h']['healthy'](live) or h['h']['mount_source'](live, '/data') != z.DATA or
             live['Config']['Labels'].get('com.docker.compose.project') != z.LIVE):
@@ -74,25 +82,26 @@ def deploy(source, apply):
         raise RuntimeError('Unexpected production symlink')
     prior = z.RESOURCE.read_bytes()
     behavior = z.ASSOC.read_bytes()
-    if json.loads(prior) != [hud.RP] or sorted(json.loads(behavior), key=lambda v: v['pack_id']) != sorted(
+    if json.loads(prior) != baseline or sorted(json.loads(behavior), key=lambda v: v['pack_id']) != sorted(
             [hud.BP, d['NAV'], d['TELEMETRY']], key=lambda v: v['pack_id']):
-        raise RuntimeError('Expected accepted HUD, navigation and telemetry only')
+        raise RuntimeError('Unexpected behavior or resource stack for the selected upgrade')
     dest = z.DATA / 'resource_packs'
-    if any((dest / name).exists() or (dest / name).is_symlink() for name, _, _ in PACKS):
+    if any((dest / name).exists() or (dest / name).is_symlink() for name in names):
         raise RuntimeError('Visual pack already present')
     with tempfile.TemporaryDirectory(dir=dest, prefix='.visual-stage-') as tmp:
         staged = Path(tmp)
-        desired = stage(source, staged)
+        desired = baseline + [book_badges.build(staged / 'resource_packs' / book_badges.NAME)] if books else stage(source, staged)
         for path in staged.rglob('*'):
             os.chown(path, 568, 568)
             path.chmod(0o755 if path.is_dir() else 0o644)
-        expected = {name: d['file_map'](staged / 'resource_packs' / name) for name, _, _ in PACKS}
+        expected = {name: d['file_map'](staged / 'resource_packs' / name) for name in names}
         d['require_idle']()
         h['require_empty']()
         if not apply:
-            print('PASS: reviewed packs and HUD-only deployment baseline verified')
+            print('PASS: candidate pack and deployment baseline verified')
             return
-        recovery = Path(tempfile.mkdtemp(prefix='hud-only-before-visuals-', dir='/var/backups/homelab/minecraft-bedrock'))
+        prefix = 'before-book-badges-' if books else 'hud-only-before-visuals-'
+        recovery = Path(tempfile.mkdtemp(prefix=prefix, dir='/var/backups/homelab/minecraft-bedrock'))
         shutil.copy2(z.RESOURCE, recovery / z.RESOURCE.name)
         shutil.copy2(z.ASSOC, recovery / z.ASSOC.name)
         shutil.copy2(d['TARGET'], recovery / 'compose.yaml')
@@ -111,7 +120,7 @@ def deploy(source, apply):
             retain(backup, recovery)
             if z.RESOURCE.read_bytes() != prior or z.ASSOC.read_bytes() != behavior:
                 raise RuntimeError('World association drift')
-            for name, _, _ in PACKS:
+            for name in names:
                 (staged / 'resource_packs' / name).rename(dest / name)
                 installed.append(name)
             h['atomic_restore'](new, z.RESOURCE)
@@ -143,18 +152,21 @@ def deploy(source, apply):
                 z.check_runtime(live, since, hud.MARKER)
             if z.RESOURCE.read_bytes() != prior:
                 raise RuntimeError('Rollback readback mismatch')
-            print('PASS: HUD-only association restored without restoring world data')
+            print('PASS: previous resource stack restored without restoring world data')
             raise
 
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('source', type=Path, help='Directory containing the two reviewed .mcpack files')
+    cli.add_argument('source', type=Path, nargs='?', help='Directory containing the two reviewed .mcpack files')
+    cli.add_argument('--books', action='store_true', help='Build and install the first-party chest overlay instead')
     cli.add_argument('--apply', action='store_true', help='Apply after a zero-player check and verified backup')
     args = cli.parse_args()
+    if args.books == (args.source is not None):
+        cli.error('Choose either a source directory or --books')
     if socket.gethostname().split('.')[0] != 'nexus' or os.geteuid() != 0:
         cli.error('Run as root on Nexus')
     with open('/run/lock/minecraft-telemetry-deploy.lock', 'a') as lock, open('/run/lock/craftcontrol-backup.lock', 'a') as backup:
         for handle in (lock, backup):
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        deploy(args.source, args.apply)
+        deploy(args.source, args.apply, args.books)
