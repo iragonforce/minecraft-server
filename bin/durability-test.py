@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -122,10 +123,13 @@ def main():
     parser.add_argument("--backup-id", required=True)
     parser.add_argument("--zeroteam", type=Path, help="Test the pinned ZeroTeam archive instead of the inspector")
     parser.add_argument("--controls", action="store_true", help="Test the HUD controls upgrade with --zeroteam")
+    parser.add_argument("--visuals", type=Path, help="Test the resource overlays on the accepted HUD")
     parser.add_argument("--run", action="store_true", help="Actually start an isolated test")
     args = parser.parse_args()
     if args.controls and not args.zeroteam:
         parser.error("--controls requires --zeroteam")
+    if args.visuals and args.zeroteam:
+        parser.error("--visuals uses the installed HUD instead of --zeroteam")
     if not re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z", args.backup_id):
         parser.error("Invalid backup ID")
     before = inspect(LIVE)
@@ -215,9 +219,22 @@ def main():
     if not matches:
         entries.append({"pack_id": header["uuid"], "version": header["version"]})
     resource_assoc = world / "world_resource_packs.json"
-    if not args.controls and resource_assoc.is_file() and json.loads(resource_assoc.read_text()):
+    if not (args.controls or args.visuals) and resource_assoc.is_file() and json.loads(resource_assoc.read_text()):
         raise RuntimeError("Expected no world resource pack associations")
-    if args.controls:
+    if args.visuals:
+        import hud_upgrade as hud
+        resources = json.loads(resource_assoc.read_text())
+        previous_bp = dict(hud.BP, version=hud.PREVIOUS)
+        if resources == [hud.OLD_RP] and previous_bp in entries:
+            entries = [hud.BP if entry == previous_bp else entry for entry in entries]
+            resources = [hud.RP]
+        if resources != [hud.RP] or hud.BP not in entries:
+            raise RuntimeError("Expected accepted HUD baseline in isolated world")
+        visuals = runpy.run_path(str(Path(__file__).with_name("deploy-visual-tweaks.py")))
+        resources = visuals["stage"](args.visuals, data)
+        resource_assoc.write_text(json.dumps(resources, indent=2) + "\n")
+        marker = hud.MARKER
+    elif args.controls:
         import hud_upgrade
         resources = json.loads(resource_assoc.read_text()) if resource_assoc.exists() else []
         entries, resources = hud_upgrade.stage_test(args.zeroteam, data, entries, resources)

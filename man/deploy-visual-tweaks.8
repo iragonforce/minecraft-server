@@ -1,0 +1,10 @@
+.TH DEPLOY-VISUAL-TWEAKS 8 "2026-12-20"
+.SH NAME
+deploy-visual-tweaks \- install the reviewed optional visual packs over the accepted HUD
+.SH SYNOPSIS
+.B python3 bin/deploy-visual-tweaks.py PACK_DIRECTORY
+.RB [ --apply ]
+.SH DESCRIPTION
+Requires Nexus root, Python 3.11 or newer, Docker Compose, systemd, GNU coreutils, CraftControl and the running HUD baseline. Use the exact reviewed archives built by build-visual-tweaks(1). Without --apply the tool validates the archives and checks that production is empty; it does not stop the service. Validate isolated startup with bin/durability-test.py --backup-id ID --visuals PACK_DIRECTORY --run before applying. The apply path locks backup and deployment, checks for zero players, stops cleanly and retains a verified HUD-only coordinated backup outside scheduled pruning. It installs the two optional resource packs without changing the behavior list or Compose.
+.SH RECOVERY
+The printed root-only recovery directory holds the original lists, the updated visual list and the HUD-only backup. To remove one or both visual packs take the same locks, enforce zero players, make a fresh verified backup with the server stopped, and verify the live association list matches expectations. Remove only the selected visual UUIDs (or restore the saved resource list to remove both), preserving file ownership. Keep unassociated pack files and world data intact. Restart and check the HUD, navigation, CraftControl and health. Consider a world restore only for data loss unrelated to a pack conflict.
