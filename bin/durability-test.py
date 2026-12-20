@@ -124,12 +124,15 @@ def main():
     parser.add_argument("--zeroteam", type=Path, help="Test the pinned ZeroTeam archive instead of the inspector")
     parser.add_argument("--controls", action="store_true", help="Test the HUD controls upgrade with --zeroteam")
     parser.add_argument("--visuals", type=Path, help="Test the resource overlays on the accepted HUD")
+    parser.add_argument("--native-panes", action="store_true", help="Test the pane restoration on the visual stack")
     parser.add_argument("--run", action="store_true", help="Actually start an isolated test")
     args = parser.parse_args()
     if args.controls and not args.zeroteam:
         parser.error("--controls requires --zeroteam")
     if args.visuals and args.zeroteam:
         parser.error("--visuals uses the installed HUD instead of --zeroteam")
+    if args.native_panes and not args.visuals:
+        parser.error("--native-panes requires --visuals")
     if not re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z", args.backup_id):
         parser.error("Invalid backup ID")
     before = inspect(LIVE)
@@ -231,7 +234,23 @@ def main():
         if resources != [hud.RP] or hud.BP not in entries:
             raise RuntimeError("Expected accepted HUD baseline in isolated world")
         visuals = runpy.run_path(str(Path(__file__).with_name("deploy-visual-tweaks.py")))
-        resources = visuals["stage"](args.visuals, data)
+        if args.native_panes:
+            panes = runpy.run_path(str(Path(__file__).with_name("restore-glass-panes.py")))
+            inputs = stage / "reviewed-visuals"
+            resources = visuals["stage"](args.visuals, inputs)
+            for name, _, _ in visuals["PACKS"]:
+                expected = inputs / "resource_packs" / name
+                actual = data / "resource_packs" / name
+                file_map = panes["d"]["file_map"]
+                if file_map(actual) != file_map(expected):
+                    raise RuntimeError("Unexpected installed visual assets in the test copy")
+            old = data / "resource_packs" / panes["NAME"]
+            temp = stage / "prior-block-pack"
+            old.rename(temp)
+            panes["build"](temp, old)
+            resources = [panes["UPDATED"] if entry == panes["BLOCK"] else entry for entry in resources]
+        else:
+            resources = visuals["stage"](args.visuals, data)
         resource_assoc.write_text(json.dumps(resources, indent=2) + "\n")
         marker = hud.MARKER
     elif args.controls:

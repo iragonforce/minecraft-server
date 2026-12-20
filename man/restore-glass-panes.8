@@ -1,0 +1,10 @@
+.TH RESTORE-GLASS-PANES 8 "2026-12-20"
+.SH NAME
+restore-glass-panes \- drop clear pane overrides without changing clear full blocks
+.SH SYNOPSIS
+.B python3 bin/restore-glass-panes.py
+.RB [ --apply ]
+.SH DESCRIPTION
+Run as root on Nexus with Python 3.11 or newer, Docker Compose, GNU coreutils, systemd and CraftControl. The installer pins Block Tweaks 1.0.0 and the HUD and shield associations. It generates 1.0.1 by giving full glass a dedicated tile and removing the shared plain glass and pane-top overrides. Dry-run checks zero players and does not stop Bedrock. Apply uses the existing locks and an offline verified coordinated backup. Test with durability-test.py --visuals PACK_DIRECTORY --native-panes --backup-id ID --run against a HUD-only backup and the initial installed visual stack.
+.SH RECOVERY
+Use the printed private recovery directory. With the deployment and backup locks held, check zero players, stop cleanly, make a fresh verified backup and compare the current list and files with the known 1.0.1 state. Restore the saved 1.0.0 Block Tweaks directory and original resource association file with their metadata. Do not change the HUD or shield or restore the world database for a visual issue. Restart and check startup and telemetry.
